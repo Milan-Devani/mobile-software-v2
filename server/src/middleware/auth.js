@@ -39,6 +39,7 @@ export const authenticateToken = async (req, res, next) => {
       email: user.email,
       role_id: user.role_id,
       full_name: user.full_name,
+      shop_id: user.shop_id || null,
     };
 
     next();

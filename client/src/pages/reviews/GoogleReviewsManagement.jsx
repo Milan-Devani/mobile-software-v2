@@ -31,8 +31,10 @@ import { SpatialPagination } from '../../components/common/SpatialPagination';
 import { SpatialSelect } from '../../components/common/SpatialSelect';
 import { formatInvoiceDate } from '../../utils/billFormatters';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { GoogleBusinessProfileTab } from '../../components/settings/GoogleBusinessProfileTab';
 
 export const GoogleReviewsManagement = () => {
+  const [activeView, setActiveView] = useState('auto-reply'); // 'auto-reply' | 'invitations'
   const [loading, setLoading] = useState(true);
   const [requests, setRequests] = useState([]);
   const [stats, setStats] = useState({
@@ -196,28 +198,66 @@ export const GoogleReviewsManagement = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={fetchData}
-            className="flex items-center gap-1.5"
-            title="Refresh Data"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
+          {activeView === 'invitations' && (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={fetchData}
+                className="flex items-center gap-1.5"
+                title="Refresh Data"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </Button>
 
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleOpenSettings}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-sky-600 to-blue-600"
-          >
-            <Settings className="w-3.5 h-3.5" />
-            <span>Review Settings</span>
-          </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleOpenSettings}
+                className="flex items-center gap-1.5 bg-gradient-to-r from-sky-600 to-blue-600"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>Invitation Settings</span>
+              </Button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Segmented Switcher: Google Business Auto-Reply vs Post-Repair Review Invitations */}
+      <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] w-fit max-w-full overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setActiveView('auto-reply')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            activeView === 'auto-reply'
+              ? 'bg-apple-blue text-white shadow-xs'
+              : 'text-[var(--spatial-text-muted)] hover:text-[var(--spatial-text-title)]'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>Google Business AI Auto-Reply</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('invitations')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            activeView === 'invitations'
+              ? 'bg-apple-blue text-white shadow-xs'
+              : 'text-[var(--spatial-text-muted)] hover:text-[var(--spatial-text-title)]'
+          }`}
+        >
+          <Send className="w-4 h-4" />
+          <span>Customer Review Invitations ({stats.total})</span>
+        </button>
+      </div>
+
+      {activeView === 'auto-reply' ? (
+        <GoogleBusinessProfileTab />
+      ) : (
+        <>
 
       {/* 6 Key Telemetry Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 xl:grid-cols-7 gap-3">
@@ -870,6 +910,8 @@ export const GoogleReviewsManagement = () => {
             </div>
           </div>
         </Modal>
+      )}
+        </>
       )}
     </div>
   );

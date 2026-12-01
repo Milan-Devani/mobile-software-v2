@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getSupabase, isSupabaseConfigured } from '../config/supabase.js';
 import { createInitialSeedData } from './seedData.js';
 import { setupVendorRepo } from './vendorRepo.js';
+import { setupGoogleBusinessRepo } from './googleBusinessRepo.js';
 
 // In-memory synchronized mirror of Supabase PostgreSQL tables
 let localDb = null;
@@ -243,6 +244,8 @@ export const syncFromSupabase = async () => {
         'recycle_bin',
         'review_settings',
         'review_requests',
+        'google_business_connections',
+        'google_business_reviews',
       ];
 
       const seedFallbackTables = new Set(['shops', 'roles', 'users']);
@@ -326,6 +329,8 @@ export const initDb = async () => {
   localDb.recycle_bin = localDb.recycle_bin || [];
   localDb.review_settings = localDb.review_settings || [];
   localDb.review_requests = localDb.review_requests || [];
+  localDb.google_business_connections = localDb.google_business_connections || [];
+  localDb.google_business_reviews = localDb.google_business_reviews || [];
 
   if (isSupabaseConfigured()) {
     console.log('✅ Supabase PostgreSQL is connected as permanent primary database. Syncing live tables...');
@@ -541,6 +546,16 @@ const {
   () => ensureFreshSync(5000)
 );
 
+const {
+  googleBusinessConnections,
+  googleBusinessReviews,
+} = setupGoogleBusinessRepo(
+  () => localDb,
+  supabaseHelpers,
+  () => db.settings,
+  () => ensureFreshSync(5000)
+);
+
 export {
   generateNextVendorCode,
   generateNextVendorTxnNumber,
@@ -571,18 +586,28 @@ export const db = {
       }
       return (localDb.users || []).find(u => u.id === id) || null;
     },
-    // Lightweight lookup for the auth middleware (runs on every request): fetches only
-    // the columns it needs, never the password hash.
+    // Lightweight lookup for the auth middleware (runs on every request): never exposes password_hash
     findAuthById: async (id) => {
       if (isSupabaseConfigured()) {
         const { data } = await getSupabase()
           .from('users')
-          .select('id, email, role_id, full_name, is_active')
+          .select('*')
           .eq('id', id)
           .single();
-        return data || null;
+        if (!data) return null;
+        return {
+          id: data.id,
+          email: data.email,
+          role_id: data.role_id,
+          full_name: data.full_name,
+          is_active: data.is_active,
+          shop_id: data.shop_id || null,
+        };
       }
-      return (localDb.users || []).find(u => u.id === id) || null;
+      const localUser = (localDb.users || []).find(u => u.id === id);
+      if (!localUser) return null;
+      const { password_hash, ...safe } = localUser;
+      return safe;
     },
     list: async () => {
       if (isSupabaseConfigured()) {
@@ -639,6 +664,60 @@ export const db = {
 
   // SHOPS
   shops: {
+    findById: async (shopId) => {
+      if (!shopId) return null;
+      if (isSupabaseConfigured()) {
+        try {
+          const { data, error } = await getSupabase().from('shops').select('*').eq('id', shopId).maybeSingle();
+          if (!error && data) return { ...data };
+        } catch (_) {}
+      }
+      const localMatch = (localDb.shops || []).find((s) => s.id === shopId);
+      return localMatch ? { ...localMatch } : null;
+    },
+    list: async () => {
+      if (isSupabaseConfigured()) {
+        try {
+          const { data, error } = await getSupabase().from('shops').select('*').order('created_at', { ascending: true });
+          if (!error && Array.isArray(data) && data.length > 0) {
+            return data;
+          }
+        } catch (_) {}
+      }
+      return [...(localDb.shops || [])];
+    },
+    create: async (shopData = {}) => {
+      const nowIso = new Date().toISOString();
+      const newShop = {
+        id: shopData.id || uuidv4(),
+        name: shopData.name || 'Mobotech Branch',
+        tagline: shopData.tagline || 'Professional Smartphone & Tablet Repair Services',
+        logo_url: shopData.logo_url || '',
+        phone: shopData.phone || '080000 24439',
+        email: shopData.email || 'support@mobotech.com',
+        address: shopData.address || 'Surat, Gujarat',
+        city: shopData.city || 'Surat',
+        state: shopData.state || 'Gujarat',
+        postal_code: shopData.postal_code || '395006',
+        country: shopData.country || 'India',
+        tax_number: shopData.tax_number || '',
+        website: shopData.website || '',
+        currency: shopData.currency || 'INR',
+        currency_symbol: shopData.currency_symbol || '₹',
+        warranty_terms: shopData.warranty_terms || '',
+        terms_conditions: shopData.terms_conditions || '',
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      localDb.shops = localDb.shops || [];
+      if (!localDb.shops.some((s) => s.id === newShop.id)) {
+        localDb.shops.push(newShop);
+      }
+      if (isSupabaseConfigured()) {
+        await safeSupabaseUpsert('shops', newShop, 'id');
+      }
+      return newShop;
+    },
     getProfile: async () => {
       let profile = null;
       if (isSupabaseConfigured()) {
@@ -3876,6 +3955,8 @@ export const db = {
     return { success: true, tablesWiped: tablesToWipe };
   },
 
+  googleBusinessConnections,
+  googleBusinessReviews,
   ...vendorDbMethods,
 };
 

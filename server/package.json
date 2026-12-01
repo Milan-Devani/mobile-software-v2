@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "test:gbp": "node src/scripts/testGoogleBusinessAutoReply.js",
     "postinstall": "npx @puppeteer/browsers install chrome-headless-shell@stable --path ./chrome || npx @puppeteer/browsers install chrome@stable --path ./chrome || true"
   },
   "dependencies": {

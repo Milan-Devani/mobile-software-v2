@@ -37,6 +37,7 @@ import vendorRoutes from './routes/vendorRoutes.js';
 import deviceBridgeRoutes from './routes/deviceBridgeRoutes.js';
 import recycleBinRoutes from './routes/recycleBinRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
+import googleBusinessRoutes from './routes/googleBusinessRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -148,6 +149,7 @@ app.use('/api/backups', backupRoutes);
 app.use('/api/device-bridge', deviceBridgeRoutes);
 app.use('/api/recycle-bin', recycleBinRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/google-business', googleBusinessRoutes);
 app.use('/api/public/reviews', (req, res, next) => {
   req.url = '/public' + req.url;
   reviewRoutes(req, res, next);
@@ -201,6 +203,14 @@ const startServer = async () => {
       startBackupScheduler();
     } catch (err) {
       console.warn('Backup scheduler start warning:', err.message);
+    }
+
+    // Google Business Profile automatic review synchronization & Gemini auto-reply worker
+    try {
+      const { startGoogleReviewSyncScheduler } = await import('./services/googleReviewSyncScheduler.js');
+      startGoogleReviewSyncScheduler();
+    } catch (err) {
+      console.warn('Google Business review scheduler start warning:', err.message);
     }
 
     // Auto-connect Baileys WhatsApp session if saved auth credentials exist

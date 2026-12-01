@@ -108,6 +108,15 @@ export const env = {
   AI_REQUEST_TIMEOUT: parseInt(process.env.AI_REQUEST_TIMEOUT || '20000', 10),
   AI_MAX_RETRIES: parseInt(process.env.AI_MAX_RETRIES || '1', 10),
   AI_REVIEW_MAX_WORDS: parseInt(process.env.AI_REVIEW_MAX_WORDS || '55', 10),
+
+  // Google Business Profile (OAuth 2.0 + Auto-Reply Worker)
+  GOOGLE_BUSINESS_CLIENT_ID: (process.env.GOOGLE_BUSINESS_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '').trim(),
+  GOOGLE_BUSINESS_CLIENT_SECRET: (process.env.GOOGLE_BUSINESS_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+  GOOGLE_BUSINESS_REDIRECT_URI: (process.env.GOOGLE_BUSINESS_REDIRECT_URI || '').trim(),
+  GOOGLE_TOKEN_ENCRYPTION_KEY: (process.env.GOOGLE_TOKEN_ENCRYPTION_KEY || process.env.BACKUP_ENCRYPTION_KEY || '').trim(),
+  GOOGLE_REVIEWS_SYNC_ENABLED: String(process.env.GOOGLE_REVIEWS_SYNC_ENABLED ?? 'true').toLowerCase() !== 'false',
+  GOOGLE_REVIEWS_SYNC_INTERVAL_MINUTES: Math.max(2, parseInt(process.env.GOOGLE_REVIEWS_SYNC_INTERVAL_MINUTES || '10', 10) || 10),
+  GOOGLE_PUBSUB_VERIFICATION_TOKEN: (process.env.GOOGLE_PUBSUB_VERIFICATION_TOKEN || '').trim(),
 };
 
 // The JWT_SECRET fallback above is public (it's in the source code), so any token signed with

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
+import { useSearchParams } from 'react-router-dom';
 import {
   Palette,
   Store,
@@ -28,6 +29,7 @@ import {
   Send,
   Eye,
   EyeOff,
+  Star,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import toast from 'react-hot-toast';
@@ -46,6 +48,7 @@ import { SpatialPagination } from '../../components/common/SpatialPagination';
 import { SpatialSelect } from '../../components/common/SpatialSelect';
 import { BulkActionBar } from '../../components/common/BulkActionBar';
 import { BackupManagementTab } from '../../components/settings/BackupManagementTab';
+import { GoogleBusinessProfileTab } from '../../components/settings/GoogleBusinessProfileTab';
 import {
   useTheme,
   SPATIAL_STYLES,
@@ -58,11 +61,29 @@ const SHOW_BACKUP_SECTION = true;
 
 export const Settings = () => {
   const dispatch = useDispatch();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useSelector((state) => state.auth);
   const isAdminLike = ['admin', 'developer'].includes(user?.role_id);
   const isDeveloper = user?.role_id === 'developer';
-  const [activeTab, setActiveTab] = useState('shop'); // 'appearance' | 'shop' | 'users' | 'notifications'
+  const initialTab = searchParams.get('tab') === 'google-reviews' ? 'google-reviews' : 'shop';
+  const [activeTab, setActiveTab] = useState(initialTab); // 'appearance' | 'shop' | 'users' | 'notifications' | 'google-reviews'
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const gbpConnected = searchParams.get('gbp_connected');
+    const gbpError = searchParams.get('gbp_error');
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'google-reviews') {
+      setActiveTab('google-reviews');
+    }
+    if (gbpConnected === '1') {
+      toast.success('Google Account connected! Select your Business Profile location below.');
+      setSearchParams({ tab: 'google-reviews' }, { replace: true });
+    } else if (gbpError) {
+      toast.error(gbpError);
+      setSearchParams({ tab: 'google-reviews' }, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [shop, setShop] = useState({});
   const [notifications, setNotifications] = useState({});
   const [usersList, setUsersList] = useState([]); // current page only
@@ -684,6 +705,21 @@ export const Settings = () => {
           <Bell className="w-4 h-4" />
           <span>Notifications & WhatsApp</span>
         </button>
+
+        {isAdminLike && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('google-reviews')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer active:scale-98 ${
+              activeTab === 'google-reviews'
+                ? 'bg-apple-blue text-white shadow-xs'
+                : 'text-[var(--spatial-text-muted)] hover:text-[var(--spatial-text-title)] hover:bg-[var(--spatial-border)]/30'
+            }`}
+          >
+            <Star className="w-4 h-4" />
+            <span>Google Reviews Auto-Reply</span>
+          </button>
+        )}
 
          <button
           type="button"
@@ -1735,6 +1771,15 @@ export const Settings = () => {
             </div>
           </div>
         </Card>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* TAB 4B: GOOGLE BUSINESS PROFILE — AI REVIEW AUTO-REPLY               */}
+      {/* ==================================================================== */}
+      {isAdminLike && activeTab === 'google-reviews' && (
+        <div key="google-reviews" className="spatial-tab-pane">
+          <GoogleBusinessProfileTab />
         </div>
       )}
 
