@@ -43,7 +43,7 @@ api.interceptors.response.use(
       error.message?.includes('Network Error');
 
     const retryCount = config?._retryCount || 0;
-    if (config && retryCount < 3 && isColdStartError) {
+    if (config && !config._noRetry && retryCount < 3 && isColdStartError) {
       config._retryCount = retryCount + 1;
       config._retry = true;
 

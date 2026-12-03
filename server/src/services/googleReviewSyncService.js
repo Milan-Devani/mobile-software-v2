@@ -333,13 +333,35 @@ export async function syncShopGoogleReviews(shopId, { trigger = 'SCHEDULED' } = 
           continue;
         }
       } else {
+        const sameTimestamp = (a, b) => {
+          if (!a && !b) return true;
+          if (!a || !b) return false;
+          const ta = new Date(a).getTime();
+          const tb = new Date(b).getTime();
+          return !Number.isNaN(ta) && !Number.isNaN(tb) ? ta === tb : String(a) === String(b);
+        };
+
         const metaUpdates = {
           star_rating: remote.starRating,
           comment: remote.comment,
           detected_language: detectedLang,
           review_update_time: remote.updateTime,
         };
-        if (remote.existingReply && local.reply_status !== 'PUBLISHED') {
+
+        const hasExistingReplyChange =
+          Boolean(remote.existingReply) &&
+          local.reply_status !== 'PUBLISHED' &&
+          (local.reply_status !== 'ALREADY_REPLIED' ||
+            String(local.existing_google_reply || '') !== String(remote.existingReply) ||
+            !sameTimestamp(local.existing_google_reply_time, remote.existingReplyTime));
+
+        const hasMetaChange =
+          Number(local.star_rating) !== Number(remote.starRating) ||
+          String(local.comment || '') !== String(remote.comment || '') ||
+          String(local.detected_language || '') !== String(detectedLang || '') ||
+          !sameTimestamp(local.review_update_time, remote.updateTime);
+
+        if (hasExistingReplyChange) {
           metaUpdates.existing_google_reply = remote.existingReply;
           metaUpdates.existing_google_reply_time = remote.existingReplyTime;
           metaUpdates.reply_status = 'ALREADY_REPLIED';
@@ -349,7 +371,15 @@ export async function syncShopGoogleReviews(shopId, { trigger = 'SCHEDULED' } = 
           summary.alreadyReplied += 1;
           continue;
         }
-        local = await db.googleBusinessReviews.update(local.id, shopId, metaUpdates);
+
+        if (remote.existingReply && local.reply_status !== 'PUBLISHED') {
+          summary.alreadyReplied += 1;
+          continue;
+        }
+
+        if (hasMetaChange) {
+          local = await db.googleBusinessReviews.update(local.id, shopId, metaUpdates);
+        }
       }
 
       if (['PUBLISHED', 'ALREADY_REPLIED', 'NEEDS_APPROVAL', 'FAILED_PERMANENT', 'PUBLISHING', 'DELETED_ON_GOOGLE'].includes(local.reply_status)) {

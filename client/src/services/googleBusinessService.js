@@ -61,7 +61,10 @@ export const googleBusinessService = {
   },
 
   syncNow: async (shopId = null) => {
-    const res = await api.post('/google-business/sync', shopId ? { shopId } : {});
+    const res = await api.post('/google-business/sync', shopId ? { shopId } : {}, {
+      timeout: 120000,
+      _noRetry: true,
+    });
     return res;
   },
 

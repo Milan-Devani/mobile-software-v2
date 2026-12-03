@@ -189,6 +189,11 @@ const startServer = async () => {
       await db.backup_logs.clearStaleJobs(0);
     } catch (_) {}
 
+    // Auto-clear any interrupted Google Business sync locks from prior process lifecycles
+    try {
+      await db.googleBusinessConnections.clearStaleSyncLocks();
+    } catch (_) {}
+
     // Daily birthday wishes (WhatsApp + Email) — checks every 10 min, sends 09:00–21:00 IST
     try {
       const { startBirthdayScheduler } = await import('./services/birthdayService.js');

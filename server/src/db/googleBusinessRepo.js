@@ -184,13 +184,34 @@ export const setupGoogleBusinessRepo = (getLocalDb, supabaseHelpers = {}, getSet
       if (idx !== -1) localDb.google_business_connections[idx] = merged;
       else localDb.google_business_connections.push(merged);
 
+      let supabaseSaved = false;
       if (isSupabaseConfigured()) {
         try {
-          await safeUpsert('google_business_connections', merged, 'shop_id');
+          const saved = await safeUpsert('google_business_connections', merged, 'shop_id');
+          supabaseSaved = Boolean(saved);
         } catch (_) {}
       }
-      await persistFallbackConnections();
+      if (!supabaseSaved) {
+        await persistFallbackConnections();
+      }
       return merged;
+    },
+
+    clearStaleSyncLocks: async () => {
+      await ensureCollections();
+      const localDb = getLocalDb();
+      const stale = (localDb.google_business_connections || []).filter(
+        (c) => c.sync_status === 'SYNCING' || Boolean(c.sync_lock_until)
+      );
+      for (const conn of stale) {
+        await googleBusinessConnections.upsertByShopId(conn.shop_id, {
+          sync_lock_until: null,
+          sync_status: conn.sync_status === 'SYNCING'
+            ? (conn.last_synced_at ? 'SUCCESS' : 'IDLE')
+            : conn.sync_status,
+        });
+      }
+      return stale.length;
     },
 
     listActiveForSync: async () => {
@@ -345,12 +366,16 @@ export const setupGoogleBusinessRepo = (getLocalDb, supabaseHelpers = {}, getSet
       };
 
       localDb.google_business_reviews.unshift(record);
+      let supabaseSaved = false;
       if (isSupabaseConfigured()) {
         try {
-          await safeInsert('google_business_reviews', record);
+          const saved = await safeInsert('google_business_reviews', record);
+          supabaseSaved = Boolean(saved);
         } catch (_) {}
       }
-      await persistFallbackReviews();
+      if (!supabaseSaved) {
+        await persistFallbackReviews();
+      }
       return record;
     },
 
@@ -370,12 +395,16 @@ export const setupGoogleBusinessRepo = (getLocalDb, supabaseHelpers = {}, getSet
       };
       localDb.google_business_reviews[idx] = updated;
 
+      let supabaseSaved = false;
       if (isSupabaseConfigured()) {
         try {
-          await safeUpdate('google_business_reviews', id, { ...updates, updated_at: nowIso });
+          const saved = await safeUpdate('google_business_reviews', id, { ...updates, updated_at: nowIso });
+          supabaseSaved = Boolean(saved);
         } catch (_) {}
       }
-      await persistFallbackReviews();
+      if (!supabaseSaved) {
+        await persistFallbackReviews();
+      }
       return updated;
     },
 

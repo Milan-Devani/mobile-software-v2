@@ -155,6 +155,32 @@ export const GoogleBusinessProfileTab = () => {
     fetchReviews();
   }, [fetchReviews]);
 
+  const currentSyncStatus = statusPayload?.connection?.sync_status;
+  const currentConnected =
+    statusPayload?.connection?.connection_status === 'CONNECTED' &&
+    Boolean(statusPayload?.connection?.location_resource_name);
+  const currentAutoReplyEnabled = Boolean(statusPayload?.connection?.auto_reply_enabled);
+
+  // Auto-poll every 3s while SYNCING so the badge & newly replied reviews update live,
+  // and refresh every 30s while connected so background auto-replies appear automatically.
+  useEffect(() => {
+    if (!currentConnected) return;
+    if (currentSyncStatus === 'SYNCING') {
+      const fastTimer = setInterval(() => {
+        fetchStatus(true);
+        fetchReviews(true);
+      }, 3000);
+      return () => clearInterval(fastTimer);
+    }
+    if (currentAutoReplyEnabled) {
+      const idleTimer = setInterval(() => {
+        fetchStatus(true);
+        fetchReviews(true);
+      }, 30000);
+      return () => clearInterval(idleTimer);
+    }
+  }, [currentConnected, currentSyncStatus, currentAutoReplyEnabled, fetchStatus, fetchReviews]);
+
   const handleConnectGoogle = async () => {
     try {
       setIsConnecting(true);
@@ -272,7 +298,12 @@ export const GoogleBusinessProfileTab = () => {
     setConfigForm((f) => ({ ...f, auto_reply_enabled: nextVal }));
     try {
       await googleBusinessService.updateSettings({ auto_reply_enabled: nextVal });
-      toast.success(nextVal ? 'Automatic AI review replies enabled!' : 'Automatic AI review replies paused.');
+      const intervalMin = statusPayload?.scheduler?.intervalMinutes || 10;
+      toast.success(
+        nextVal
+          ? `Automatic AI review replies enabled! New reviews are checked every ${intervalMin} min.`
+          : 'Automatic AI review replies paused.'
+      );
       await fetchStatus(true);
     } catch (err) {
       setConfigForm((f) => ({ ...f, auto_reply_enabled: prev }));
@@ -352,12 +383,14 @@ export const GoogleBusinessProfileTab = () => {
   };
 
   const conn = statusPayload?.connection || {};
+  const scheduler = statusPayload?.scheduler || {};
   const oauthConfigured = statusPayload?.oauth_configured !== false;
   const availableLocations = Array.isArray(conn.available_locations) ? conn.available_locations : [];
   const isConnected = conn.connection_status === 'CONNECTED' && Boolean(conn.location_resource_name);
   const needsLocationSelect = conn.connection_status === 'CONNECTED_SELECT_LOCATION';
   const needsReauth = conn.connection_status === 'REAUTH_REQUIRED';
   const hasAnyToken = Boolean(conn.has_oauth_tokens);
+  const isSyncingStatus = conn.sync_status === 'SYNCING';
 
   return (
     <div className="space-y-6">
@@ -573,7 +606,37 @@ export const GoogleBusinessProfileTab = () => {
             <div className="p-3.5 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className="text-[var(--spatial-text-muted)]">Reply Processing Status:</span>
-                <span className="font-bold text-[var(--spatial-text-title)] uppercase">{conn.sync_status || 'IDLE'}</span>
+                <span
+                  className={`font-bold uppercase ${
+                    isSyncingStatus
+                      ? 'text-sky-400 animate-pulse'
+                      : conn.sync_status === 'SUCCESS'
+                        ? 'text-emerald-400'
+                        : ['ERROR', 'PARTIAL_ERROR'].includes(conn.sync_status)
+                          ? 'text-amber-400'
+                          : 'text-[var(--spatial-text-title)]'
+                  }`}
+                >
+                  {conn.sync_status || 'IDLE'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--spatial-text-muted)]">Auto-Check Schedule:</span>
+                <span
+                  className={`font-semibold text-right ${
+                    !scheduler?.enabled
+                      ? 'text-slate-400'
+                      : scheduler?.active && conn.auto_reply_enabled
+                        ? 'text-emerald-400'
+                        : 'text-amber-400'
+                  }`}
+                >
+                  {!scheduler?.enabled
+                    ? 'Background Sync Disabled'
+                    : conn.auto_reply_enabled
+                      ? `Automatic (Every ${scheduler?.intervalMinutes || 10} min)`
+                      : `Every ${scheduler?.intervalMinutes || 10} min (Auto-Reply Off)`}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--spatial-text-muted)]">Last Synchronization:</span>
@@ -594,10 +657,21 @@ export const GoogleBusinessProfileTab = () => {
                 </div>
               )}
               {canManage && isConnected && (
-                <div className="pt-2 flex justify-end">
-                  <Button type="button" size="sm" variant="secondary" onClick={handleManualSync} loading={isSyncing} className="flex items-center gap-1.5">
-                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                    <span>Sync Reviews Now</span>
+                <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-[10px] text-[var(--spatial-text-muted)]">
+                    Runs automatically on the server (even when browser is closed). Clicking this checks immediately.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleManualSync}
+                    loading={isSyncing}
+                    disabled={isSyncing || isSyncingStatus}
+                    className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncing || isSyncingStatus ? 'animate-spin' : ''}`} />
+                    <span>{isSyncingStatus && !isSyncing ? 'Syncing in Background...' : 'Sync Reviews Now'}</span>
                   </Button>
                 </div>
               )}
