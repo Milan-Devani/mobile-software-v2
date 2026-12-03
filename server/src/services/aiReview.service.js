@@ -485,6 +485,44 @@ export const validateGeneratedReviewReply = ({ replyText, reviewComment = '' }) 
 
   return { valid: true, reason: null, cleanedReply: reply };
 };
+const NON_PERSON_NAME_WORDS = new Set([
+  'google', 'user', 'customer', 'client', 'guest', 'anonymous', 'unknown', 'owner', 'admin',
+  'only', 'laptop', 'mobile', 'phone', 'smartphone', 'iphone', 'android', 'tech', 'technology',
+  'repair', 'service', 'services', 'care', 'shop', 'store', 'center', 'centre', 'point', 'world',
+  'hub', 'zone', 'studio', 'digital', 'solutions', 'enterprise', 'enterprises', 'official', 'team',
+  'club', 'group', 'media', 'gaming', 'gamer', 'vlogs', 'vlog', 'channel', 'academy', 'classes',
+  'real', 'best', 'new', 'smart', 'super', 'pro', 'plus', 'max', 'king', 'queen', 'the', 'my',
+  'bhai', 'sir', 'madam', 'maam', 'bro', 'friend', 'info', 'help', 'support',
+]);
+
+const extractUsableFirstName = (reviewerName = '') => {
+  const words = String(reviewerName || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return '';
+
+  // Skip honorific prefixes like "Mr." or "Dr." when picking a first name
+  let candidate = words[0];
+  if (/^(mr|mrs|ms|miss|dr|er|shri)\.?$/i.test(candidate) && words[1]) {
+    candidate = words[1];
+  }
+
+  // If the full display name looks like a handle/shop/non-person label (e.g. "only laptop", "tech994")
+  if (/\d/.test(candidate)) return '';
+  const cleaned = candidate.replace(/[^\p{L}\p{M}'-]/gu, '');
+  if (!cleaned || cleaned.length < 2) return '';
+
+  const lowerWords = words.map((w) => w.toLowerCase().replace(/[^\p{L}]/gu, ''));
+  if (NON_PERSON_NAME_WORDS.has(cleaned.toLowerCase())) return '';
+  if (words.length <= 2 && lowerWords.some((w) => ['laptop', 'mobile', 'repair', 'shop', 'store', 'official', 'vlog', 'gaming', 'solutions', 'enterprises'].includes(w))) {
+    return '';
+  }
+
+  // Capitalize first Latin letter cleanly while preserving non-Latin scripts
+  return /^[a-z]/.test(cleaned) ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : cleaned;
+};
+
 const buildOwnerReplyPrompt = ({
   shopName,
   businessLocation = '',
@@ -499,82 +537,81 @@ const buildOwnerReplyPrompt = ({
   const stars = Math.min(5, Math.max(1, parseInt(starRating || 5, 10)));
   const cleanComment = extractOriginalReviewComment(reviewComment);
   const detectedLang = detectReviewLanguage(cleanComment);
+  const usableName = extractUsableFirstName(reviewerName);
+  const shortShopName = String(shopName || 'Mobotech Mobile Care').trim();
 
-  const safeFirstName = String(reviewerName || '')
-    .trim()
-    .split(/\s+/)[0]
-    .replace(/[^\p{L}\p{M}.'-]/gu, '');
-  const usableName =
-    safeFirstName &&
-    safeFirstName.length >= 2 &&
-    !/^(google|user|customer|anonymous|unknown)$/i.test(safeFirstName)
-      ? safeFirstName
-      : '';
-
-  let targetLanguageRule = 'Write the reply in natural, clear English.';
+  let targetLanguageRule =
+    'Write the reply ONLY in simple, natural everyday English (the way a friendly local shop owner talks directly to a customer).';
   const pref = String(replyLanguage || 'AUTO').trim();
   if (pref.toUpperCase() === 'AUTO') {
     if (!cleanComment) {
-      targetLanguageRule = 'Write the reply in natural English.';
+      targetLanguageRule = 'Write the reply ONLY in simple, warm everyday English.';
     } else if (detectedLang === 'Gujarati') {
       targetLanguageRule = /[\u0A80-\u0AFF]/.test(cleanComment)
-        ? 'Write the reply in polite, natural Gujarati (ગુજરાતી script) matching the reviewer.'
-        : 'Write the reply in polite Gujarati matching the script used by the reviewer.';
+        ? 'Write the ENTIRE reply ONLY in clean, natural everyday Gujarati script (ગુજરાતી લિપિ). Even the greeting/name must be in Gujarati script (e.g., "મિહિરભાઈ"). Use natural Surat Gujarati phrases ("ખૂબ ખૂબ આભાર", "ખૂબ આનંદ થયો", "ચોક્કસ પધારજો")—never invent awkward literal idioms or ungrammatical verbs.'
+        : 'Write the reply in simple, warm everyday Gujarati matching the script used by the customer.';
     } else if (detectedLang === 'Hindi') {
       targetLanguageRule = /[\u0900-\u097F]/.test(cleanComment)
-        ? 'Write the reply in polite, natural Hindi (Devanagari script हिन्दी) matching the reviewer.'
-        : 'Write the reply in polite Hindi/Hinglish matching the reviewer.';
+        ? 'Write the ENTIRE reply ONLY in clean, natural everyday Hindi Devanagari script (हिन्दी देवनागरी लिपि). Write names in Devanagari too (never mix English/Roman letters), place emojis at the end AFTER । or !, and keep the Hindi simple and heartfelt.'
+        : 'Write the reply in warm, natural conversational Hindi/Hinglish matching the customer.';
     } else if (detectedLang === 'ReviewerLanguage') {
-      targetLanguageRule = "Write the reply in the exact same language as the customer's review.";
+      targetLanguageRule = "Write the reply in the exact same language as the customer's review in a natural, conversational human voice.";
     }
   } else if (pref.toLowerCase() === 'gujarati') {
-    targetLanguageRule = 'Write the reply in polite, natural Gujarati (ગુજરાતી script).';
+    targetLanguageRule =
+      'Write the ENTIRE reply ONLY in clean, natural everyday Gujarati script (ગુજરાતી લિપિ), including any name greeting. Never use awkward translated idioms.';
   } else if (pref.toLowerCase() === 'hindi') {
-    targetLanguageRule = 'Write the reply in polite, natural Hindi (Devanagari script हिन्दी).';
+    targetLanguageRule =
+      'Write the ENTIRE reply ONLY in clean, natural everyday Hindi Devanagari script (हिन्दी देवनागरी लिपि), without mixing Roman letters.';
   }
 
   const toneUpper = String(replyTone || 'PROFESSIONAL').toUpperCase();
   const toneGuide =
     toneUpper === 'FRIENDLY'
-      ? 'Warm, welcoming, genuinely appreciative, and approachable while remaining respectful.'
+      ? 'Super warm, personal, and genuinely grateful—like texting a familiar customer after handing back their phone. Include 2 to 3 natural emojis (e.g. 😊, 🙏, ❤️, 📱, ✨).'
       : toneUpper === 'FORMAL'
-        ? 'Courteous, dignified, respectful, and executive.'
-        : 'Professional, trustworthy, polite, and customer-focused.';
+        ? 'Sincere, respectful, and polite without sounding stiff or robotic. Include 1 to 2 polite emojis (e.g. 🙏, 😊) so the message still feels warm and human.'
+        : 'Warm, grounded, sincere, and natural—like a real caring shop owner replying personally from their phone (never corporate PR or overly dramatic). Include 2 to 3 fitting emojis (e.g. 😊, 🙏, ❤️, 📱, ✨, 👍).';
 
   const sanitizedInstructions = String(customInstructions || '').trim().slice(0, 500);
+  const cityHint = businessLocation && /surat/i.test(businessLocation) ? 'Surat' : '';
   const ratingGuidance =
     stars >= 4
-      ? 'Thank the customer warmly and reference what they appreciated without exaggerating.'
+      ? cleanComment
+        ? 'Thank them genuinely for trusting the shop, react warmly in simple everyday words to what they appreciated, and welcome them back anytime.'
+        : 'Thank them warmly for the star rating—short, real, and genuinely appreciative.'
       : stars === 3
-        ? 'Thank the customer for their honest feedback, acknowledge their experience respectfully, and express commitment to great service.'
-        : 'Respond with calm empathy and respect. Apologize that their experience fell short and invite them to visit or contact the shop directly so the team can assist—without admitting unverified facts or promising refunds.';
+        ? 'Thank them sincerely for honest feedback without sounding defensive, and warmly invite them to drop by anytime if anything needs checking.'
+        : 'Reply with real human empathy and care—never corporate stiffness. Say you are genuinely sorry their experience fell short, thank them for sharing honestly, and invite them to visit or message the shop so you can personally look into it and help sort it out (without promising refunds or admitting unverified claims).';
 
   const variationBlock = previousDraft
-    ? `\nAVOID REPEATING THIS PREVIOUS DRAFT (write fresh wording):\n"${String(previousDraft).trim().slice(0, 400)}"\n`
+    ? `\nAVOID REPEATING THIS PREVIOUS DRAFT (use completely fresh wording):\n"${String(previousDraft).trim().slice(0, 400)}"\n`
     : '';
 
-  return `You are writing an official Google Business Profile owner reply on behalf of "${shopName || 'Mobotech Mobile Care'}"${businessLocation ? ` (${businessLocation})` : ''}.
+  return `You are the real owner of "${shortShopName}"${cityHint ? ` (${cityHint})` : ''}, replying personally from your phone to a customer's Google review.
 
 REVIEW DETAILS:
 - Star Rating: ${stars} out of 5 stars
-- Reviewer First Name: ${usableName || 'Not provided (use a polite greeting without a name)'}
-- Review Comment: ${cleanComment ? `"${cleanComment}"` : '(Rating-only review with no written comment)'}
+- Customer Name to greet: ${usableName ? `"${usableName}"` : 'DO NOT use any name—start naturally with a warm greeting in the target language (e.g. "Hey there!", "Thank you so much!", "So glad to hear this!")'}
+- Customer Review: ${cleanComment ? `"${cleanComment}"` : '(Star rating only — no written text)'}
 
 LANGUAGE REQUIREMENT:
 - ${targetLanguageRule}
 
-TONE REQUIREMENT (${toneUpper}):
+HUMAN VOICE & EMOJI STYLE (${toneUpper}):
 - ${toneGuide}
 - ${ratingGuidance}
-${sanitizedInstructions ? `\nSHOP-SPECIFIC INSTRUCTIONS (apply only when compliant with safety rules below):\n- ${sanitizedInstructions}\n` : ''}${variationBlock}
-STRICT SAFETY & QUALITY RULES:
-1. Length: 20 to 65 words (2 to 4 concise sentences) suitable for Google reviews.
-2. Address the actual review content naturally; avoid robotic or generic templates.
-3. NEVER copy or repeat the reviewer's comment verbatim.
+- Sound like an ordinary, kind, real human shop owner—use simple everyday words and natural contractions (like "you're", "we're", "it's", "means a lot"), NOT dramatic clichés or AI fluff.
+- Place 2 to 3 natural emojis smoothly at the end of thoughts/sentences to reflect genuine emotion and personal connection—never spam emoji chains.
+${sanitizedInstructions ? `\nSHOP NOTES (include subtly only if it fits naturally and stays safe):\n- ${sanitizedInstructions}\n` : ''}${variationBlock}
+STRICT ANTI-AI & SAFETY RULES:
+1. Length: Keep it short and real — 16 to 45 words (2 to 3 short natural sentences). No long corporate paragraphs.
+2. NEVER use robotic or overly dramatic phrases like: "Thank you for your kind feedback", "We are delighted", "functioning perfectly again", "Our team is committed to providing", "for your mobile needs", "warms our hearts", "exceeded expectations", "seamless experience", "valued customer", "your satisfaction is our top priority", "we look forward to serving you again", or reciting our full street address.
+3. NEVER copy or repeat the reviewer's exact wording back to them.
 4. NEVER invent repair details, device models, prices, discounts, warranty periods, free replacements, or refund promises.
-5. NEVER ask the customer to share their phone number, WhatsApp number, IMEI, invoice number, OTP, or personal information publicly.
-6. NEVER reveal private customer information.
-7. Output ONLY the final reply text—no quotes, no preamble, no markdown.`;
+5. NEVER ask the customer to post their phone number, WhatsApp number, IMEI, invoice, OTP, or email publicly.
+6. NEVER reveal private customer details.
+7. Output ONLY the final reply text—no quotes, no labels, no markdown.`;
 };
 let testReplyGeneratorOverride = null;
 export const __setTestReplyGeneratorOverride = (fn) => {
@@ -659,7 +696,7 @@ export const generateBusinessReviewReply = async ({
   const fallbacks = (env.AI_FALLBACK_PROVIDERS || ['groq', 'openrouter']).map((p) => p.toLowerCase().trim());
   const providerSequence = Array.from(new Set([primary, ...fallbacks])).filter((p) => providerCallers[p]);
   const systemPrompt =
-    'You write concise, authentic, policy-compliant Google Business Profile owner replies. Output ONLY the reply text with no quotes or preamble.';
+    'You are a warm, real mobile repair shop owner replying personally to customer reviews in everyday human language with 2–3 natural emojis. Never sound like corporate AI or use robotic clichés. Output ONLY the reply text with no quotes or preamble.';
 
   const attempts = [];
   for (const provider of providerSequence) {
@@ -669,7 +706,7 @@ export const generateBusinessReviewReply = async ({
         prompt,
         timeout,
         maxWords: REPLY_MAX_WORDS,
-        temperature: 0.7,
+        temperature: 0.85,
         maxOutputTokens: 340,
         systemPrompt,
       });
