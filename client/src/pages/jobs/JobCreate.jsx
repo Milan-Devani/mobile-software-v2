@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -27,6 +27,20 @@ const ACCESSORIES_OPTIONS = [
   'Cable',
   'Protective Case',
 ];
+
+const IMEI_EDITING_KEYS = new Set([
+  'Backspace',
+  'Delete',
+  'Tab',
+  'Enter',
+  'Escape',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+]);
 
 const jobSchema = z.object({
   customer_id: z.string().min(1, 'Please select or create a customer'),
@@ -90,7 +104,37 @@ export const JobCreate = () => {
   const [newCustPostalCode, setNewCustPostalCode] = useState('');
   const [newCustDob, setNewCustDob] = useState('');
   const [newCustNotes, setNewCustNotes] = useState('');
+  const [custErrors, setCustErrors] = useState({});
   const [matchedCustomers, setMatchedCustomers] = useState([]);
+  const [isMatchDropdownOpen, setIsMatchDropdownOpen] = useState(false);
+  const phoneLookupRef = useRef(null);
+  const [imeiAlphabetWarn, setImeiAlphabetWarn] = useState(false);
+  const imeiWarnTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (imeiWarnTimerRef.current) clearTimeout(imeiWarnTimerRef.current);
+    };
+  }, []);
+
+  const triggerImeiAlphabetWarning = () => {
+    setImeiAlphabetWarn(true);
+    if (imeiWarnTimerRef.current) clearTimeout(imeiWarnTimerRef.current);
+    imeiWarnTimerRef.current = setTimeout(() => {
+      setImeiAlphabetWarn(false);
+      imeiWarnTimerRef.current = null;
+    }, 2500);
+  };
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (phoneLookupRef.current && !phoneLookupRef.current.contains(e.target)) {
+        setIsMatchDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (newCustPhone && newCustPhone.length >= 3) {
@@ -102,15 +146,17 @@ export const JobCreate = () => {
       setMatchedCustomers(matches);
     } else {
       setMatchedCustomers([]);
+      setIsMatchDropdownOpen(false);
     }
   }, [newCustPhone, customers]);
 
   const handleSelectMatchedCustomer = (c) => {
+    setIsMatchDropdownOpen(false);
     setNewCustName(c.full_name || '');
     setNewCustPhone(c.phone || '');
     setNewCustEmail(c.email || '');
     setNewCustWhatsapp(c.whatsapp_number || '');
-    setNewCustSameAsPhone(c.whatsapp_number === c.phone);
+    setNewCustSameAsPhone(!c.whatsapp_number || c.whatsapp_number === c.phone);
     setNewCustHasAltPhone(!!(c.alternate_phone || c.alternate_whatsapp));
     setNewCustAltPhone(c.alternate_phone || '');
     setNewCustAltWhatsapp(c.alternate_whatsapp || '');
@@ -122,8 +168,8 @@ export const JobCreate = () => {
     setNewCustNotes(c.notes || '');
 
     // Also select this customer in the main form
+    setCustErrors({});
     setValue('customer_id', c.id, { shouldValidate: true });
-    setMatchedCustomers([]);
     toast.success(`Customer "${c.full_name}" details auto-filled!`);
   };
 
@@ -132,9 +178,11 @@ export const JobCreate = () => {
     handleSubmit,
     setValue,
     watch,
+    trigger,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(jobSchema),
+    mode: 'onTouched',
     defaultValues: {
       customer_id: preselectedCustomerId || '',
       priority: 'NORMAL',
@@ -189,6 +237,8 @@ export const JobCreate = () => {
 
   const [checklist, setChecklist] = useState(getDefaultChecklist());
   const [isCustomStorage, setIsCustomStorage] = useState(false);
+  const watchedImei = watch('device_imei') || '';
+  const imeiRegister = register('device_imei');
 
   // Auto-select Operating System based on selected brand (Apple -> iOS, others -> Android)
   const watchedBrand = watch('device_brand');
@@ -228,27 +278,42 @@ export const JobCreate = () => {
 
   const handleQuickCustomerCreate = async (e) => {
     e.preventDefault();
-    if (!newCustName.trim() || newCustPhone.length !== PHONE_NUMBER_LENGTH) {
-      toast.error('Customer name and primary phone are required');
-      return;
+    const nextErrors = {};
+    if (!newCustName.trim()) {
+      nextErrors.full_name = 'Full name is required';
     }
-    if (!newCustEmail.trim()) {
-      toast.error('Email address (Mail ID) is required');
-      return;
+    if (newCustPhone.length !== PHONE_NUMBER_LENGTH) {
+      nextErrors.phone = `Primary phone must be ${PHONE_NUMBER_LENGTH} digits`;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(newCustEmail.trim())) {
-      toast.error('Please enter a valid email address');
-      return;
+    if (!newCustEmail.trim()) {
+      nextErrors.email = 'Email address (Mail ID) is required';
+    } else if (!emailRegex.test(newCustEmail.trim())) {
+      nextErrors.email = 'Please enter a valid email address';
     }
     if (!newCustSameAsPhone && newCustWhatsapp.length !== PHONE_NUMBER_LENGTH) {
-      toast.error('Please enter a WhatsApp number or check "WhatsApp number is same as Phone number"');
-      return;
+      nextErrors.whatsapp = `WhatsApp number must be ${PHONE_NUMBER_LENGTH} digits`;
     }
     if (!isValidDateOfBirth(newCustDob)) {
-      toast.error(DATE_OF_BIRTH_ERROR);
+      nextErrors.date_of_birth = DATE_OF_BIRTH_ERROR;
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setCustErrors(nextErrors);
+      const firstKey = Object.keys(nextErrors)[0];
+      toast.error(nextErrors[firstKey]);
+      const target = document.querySelector(`[data-cust-error-field="${firstKey}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const focusable = target.querySelector('input');
+        if (focusable && typeof focusable.focus === 'function') {
+          setTimeout(() => focusable.focus({ preventScroll: true }), 200);
+        }
+      }
       return;
     }
+
+    setCustErrors({});
     try {
       const created = await customerService.createCustomer({
         full_name: newCustName.trim(),
@@ -268,7 +333,7 @@ export const JobCreate = () => {
       });
       toast.success(`Customer "${created.full_name}" registered!`);
       setCustomers((prev) => [created, ...prev]);
-      setValue('customer_id', created.id);
+      setValue('customer_id', created.id, { shouldValidate: true });
       setIsNewCustModalOpen(false);
       // Reset form fields
       setNewCustName('');
@@ -286,8 +351,35 @@ export const JobCreate = () => {
       setNewCustPostalCode('');
       setNewCustDob('');
       setNewCustNotes('');
+      setCustErrors({});
     } catch (err) {
       toast.error(err.message || 'Failed to create customer');
+    }
+  };
+
+  const onInvalid = (formErrors) => {
+    const orderedFields = [
+      'customer_id',
+      'device_brand',
+      'device_model',
+      'device_imei',
+      'customer_complaint',
+    ];
+    const firstKey = orderedFields.find((k) => formErrors[k]) || Object.keys(formErrors)[0];
+    const firstMsg = formErrors[firstKey]?.message || 'Please fix the highlighted fields.';
+    const errorCount = Object.keys(formErrors).length;
+    toast.error(
+      errorCount > 1 ? `${firstMsg} (${errorCount} fields need attention)` : firstMsg
+    );
+    if (firstKey) {
+      const target = document.querySelector(`[data-error-field="${firstKey}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const focusable = target.querySelector('input:not([type="hidden"]), textarea, button');
+        if (focusable && typeof focusable.focus === 'function') {
+          setTimeout(() => focusable.focus({ preventScroll: true }), 250);
+        }
+      }
     }
   };
 
@@ -371,7 +463,7 @@ export const JobCreate = () => {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      <form noValidate onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-6">
         {/* Section 1: Customer Selection */}
         <Card
           title="1. Customer Information"
@@ -383,8 +475,10 @@ export const JobCreate = () => {
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="flex-1 min-w-0 space-y-4">
                 {/* Search / Select Existing */}
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                <div data-error-field="customer_id">
+                  <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                    errors.customer_id ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+                  }`}>
                     Select Existing Customer
                   </label>
                   <SpatialSelect
@@ -417,21 +511,33 @@ export const JobCreate = () => {
 
                   {/* Row 1: Primary Contact (3 fields per row on desktop, responsive stack on smaller screens) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-start">
-                    <div>
-                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                    <div data-cust-error-field="full_name">
+                      <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                        custErrors.full_name ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+                      }`}>
                         Full Name *
                       </label>
                       <input
                         type="text"
                         placeholder="e.g. Rahul Sharma"
                         value={newCustName}
-                        onChange={(e) => setNewCustName(e.target.value)}
-                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                        onChange={(e) => {
+                          setNewCustName(e.target.value);
+                          if (custErrors.full_name) setCustErrors((prev) => ({ ...prev, full_name: '' }));
+                        }}
+                        className={`w-full px-3 py-2 spatial-input rounded-xl text-xs ${
+                          custErrors.full_name ? '!border-rose-500 !ring-2 !ring-rose-500/25' : ''
+                        }`}
                       />
+                      {custErrors.full_name && (
+                        <p className="text-[11px] text-rose-500 mt-1">{custErrors.full_name}</p>
+                      )}
                     </div>
 
-                    <div className="relative">
-                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                    <div className="relative" ref={phoneLookupRef} data-cust-error-field="phone">
+                      <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                        custErrors.phone ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+                      }`}>
                         Primary Phone *
                       </label>
                       <input
@@ -440,14 +546,36 @@ export const JobCreate = () => {
                         maxLength={PHONE_NUMBER_LENGTH}
                         placeholder="e.g. 9876543210"
                         value={newCustPhone}
+                        onFocus={() => {
+                          const selectedId = watch('customer_id');
+                          if (
+                            newCustPhone.length >= 3 &&
+                            matchedCustomers.length > 0 &&
+                            !matchedCustomers.some((mc) => mc.id === selectedId)
+                          ) {
+                            setIsMatchDropdownOpen(true);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            setIsMatchDropdownOpen(false);
+                          }
+                        }}
                         onChange={(e) => {
                           const phone = sanitizePhoneNumber(e.target.value);
                           setNewCustPhone(phone);
                           if (newCustSameAsPhone) setNewCustWhatsapp(phone);
+                          setIsMatchDropdownOpen(phone.length >= 3);
+                          if (custErrors.phone) setCustErrors((prev) => ({ ...prev, phone: '' }));
                         }}
-                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
+                        className={`w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono ${
+                          custErrors.phone ? '!border-rose-500 !ring-2 !ring-rose-500/25' : ''
+                        }`}
                       />
-                      {matchedCustomers.length > 0 && (
+                      {custErrors.phone && (
+                        <p className="text-[11px] text-rose-500 mt-1">{custErrors.phone}</p>
+                      )}
+                      {isMatchDropdownOpen && matchedCustomers.length > 0 && (
                         <div className="absolute left-0 right-0 sm:min-w-[260px] top-full mt-1 bg-[#1c1c1e] text-white border border-gray-700 rounded-xl shadow-2xl z-50 max-h-48 overflow-y-auto">
                           <div className="p-2 text-[10px] font-semibold text-gray-400 border-b border-gray-700">
                             Existing customers found matching "{newCustPhone}":
@@ -457,7 +585,7 @@ export const JobCreate = () => {
                               type="button"
                               key={mc.id}
                               onClick={() => handleSelectMatchedCustomer(mc)}
-                              className="w-full text-left px-3 py-2 hover:bg-gray-800 flex items-center justify-between gap-2 text-xs border-b border-gray-800 last:border-0 transition-all"
+                              className="w-full text-left px-3 py-2 hover:bg-gray-800 flex items-center justify-between gap-2 text-xs border-b border-gray-800 last:border-0 transition-all cursor-pointer"
                             >
                               <div className="min-w-0 truncate">
                                 <span className="font-semibold text-white">{mc.full_name}</span>
@@ -470,17 +598,27 @@ export const JobCreate = () => {
                       )}
                     </div>
 
-                    <div className="sm:col-span-2 md:col-span-1">
-                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                    <div className="sm:col-span-2 md:col-span-1" data-cust-error-field="email">
+                      <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                        custErrors.email ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+                      }`}>
                         Email Address (Mail ID) *
                       </label>
                       <input
                         type="email"
                         placeholder="e.g. customer@example.com"
                         value={newCustEmail}
-                        onChange={(e) => setNewCustEmail(e.target.value)}
-                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                        onChange={(e) => {
+                          setNewCustEmail(e.target.value);
+                          if (custErrors.email) setCustErrors((prev) => ({ ...prev, email: '' }));
+                        }}
+                        className={`w-full px-3 py-2 spatial-input rounded-xl text-xs ${
+                          custErrors.email ? '!border-rose-500 !ring-2 !ring-rose-500/25' : ''
+                        }`}
                       />
+                      {custErrors.email && (
+                        <p className="text-[11px] text-rose-500 mt-1">{custErrors.email}</p>
+                      )}
                     </div>
                   </div>
 
@@ -521,8 +659,10 @@ export const JobCreate = () => {
                   {(!newCustSameAsPhone || newCustHasAltPhone) && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 p-3.5 rounded-xl border border-emerald-500/25 bg-[var(--spatial-bg-card)]/60 items-start">
                       {!newCustSameAsPhone && (
-                        <div>
-                          <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        <div data-cust-error-field="whatsapp">
+                          <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                            custErrors.whatsapp ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+                          }`}>
                             WhatsApp Number *
                           </label>
                           <input
@@ -531,9 +671,17 @@ export const JobCreate = () => {
                             maxLength={PHONE_NUMBER_LENGTH}
                             placeholder="e.g. 9876543210"
                             value={newCustWhatsapp}
-                            onChange={(e) => setNewCustWhatsapp(sanitizePhoneNumber(e.target.value))}
-                            className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
+                            onChange={(e) => {
+                              setNewCustWhatsapp(sanitizePhoneNumber(e.target.value));
+                              if (custErrors.whatsapp) setCustErrors((prev) => ({ ...prev, whatsapp: '' }));
+                            }}
+                            className={`w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono ${
+                              custErrors.whatsapp ? '!border-rose-500 !ring-2 !ring-rose-500/25' : ''
+                            }`}
                           />
+                          {custErrors.whatsapp && (
+                            <p className="text-[11px] text-rose-500 mt-1">{custErrors.whatsapp}</p>
+                          )}
                         </div>
                       )}
 
@@ -578,10 +726,14 @@ export const JobCreate = () => {
 
                   {/* Row 2 & Row 3: Personal & Address Details (3-column responsive grid) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-start">
-                    <div>
+                    <div data-cust-error-field="date_of_birth">
                       <DateOfBirthField
                         value={newCustDob}
-                        onChange={setNewCustDob}
+                        onChange={(val) => {
+                          setNewCustDob(val);
+                          if (custErrors.date_of_birth) setCustErrors((prev) => ({ ...prev, date_of_birth: '' }));
+                        }}
+                        error={custErrors.date_of_birth}
                         labelClassName="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1"
                       />
                     </div>
@@ -743,8 +895,10 @@ export const JobCreate = () => {
           hover={false}
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+            <div data-error-field="device_brand">
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                errors.device_brand ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+              }`}>
                 Brand *
               </label>
               <SpatialSelect
@@ -774,15 +928,19 @@ export const JobCreate = () => {
               <input type="hidden" {...register('device_brand')} />
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+            <div className="sm:col-span-2" data-error-field="device_model">
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                errors.device_model ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+              }`}>
                 Model Name / Number *
               </label>
               <input
                 type="text"
                 placeholder="e.g. iPhone 14 Pro / Galaxy S23 Ultra"
                 {...register('device_model')}
-                className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                className={`w-full px-3 py-2 spatial-input rounded-xl text-xs ${
+                  errors.device_model ? '!border-rose-500 !ring-2 !ring-rose-500/25' : ''
+                }`}
               />
               {errors.device_model && (
                 <p className="text-[11px] text-rose-500 mt-1">{errors.device_model.message}</p>
@@ -857,20 +1015,88 @@ export const JobCreate = () => {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">IMEI Number</label>
-              <input
-                type="text"
-                placeholder="15-digit IMEI"
-                inputMode="numeric"
-                maxLength={15}
-                pattern="[0-9]{15}"
-                {...register('device_imei')}
-                className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
-              />
-              {errors.device_imei && (
-                <p className="text-[11px] text-rose-400 mt-1">{errors.device_imei.message}</p>
-              )}
+            <div data-error-field="device_imei">
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+                errors.device_imei ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+              }`}>
+                IMEI Number
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  name={imeiRegister.name}
+                  ref={imeiRegister.ref}
+                  placeholder="15-digit IMEI (numbers only)"
+                  inputMode="numeric"
+                  maxLength={15}
+                  onKeyDown={(e) => {
+                    if (e.ctrlKey || e.metaKey || IMEI_EDITING_KEYS.has(e.key)) return;
+                    if (/^\d$/.test(e.key)) return;
+                    e.preventDefault();
+                    triggerImeiAlphabetWarning();
+                  }}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    const pasted = e.clipboardData?.getData('text') || '';
+                    const el = e.currentTarget;
+                    const start = el.selectionStart ?? el.value.length;
+                    const end = el.selectionEnd ?? el.value.length;
+                    const sanitizedPaste = pasted.replace(/\D/g, '');
+                    if (pasted !== sanitizedPaste) {
+                      triggerImeiAlphabetWarning();
+                    }
+                    const nextVal = (el.value.slice(0, start) + sanitizedPaste + el.value.slice(end))
+                      .replace(/\D/g, '')
+                      .slice(0, 15);
+                    setValue('device_imei', nextVal, { shouldValidate: true, shouldDirty: true });
+                  }}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    const digitsOnly = raw.replace(/\D/g, '').slice(0, 15);
+                    if (raw !== digitsOnly) {
+                      e.target.value = digitsOnly;
+                      triggerImeiAlphabetWarning();
+                    }
+                    imeiRegister.onChange(e);
+                    if (errors.device_imei || digitsOnly.length === 15) {
+                      trigger('device_imei');
+                    }
+                  }}
+                  onBlur={(e) => {
+                    imeiRegister.onBlur(e);
+                    trigger('device_imei');
+                  }}
+                  className={`w-full px-3 pr-14 py-2 spatial-input rounded-xl text-xs font-mono ${
+                    errors.device_imei
+                      ? '!border-rose-500 !ring-2 !ring-rose-500/25'
+                      : imeiAlphabetWarn
+                        ? '!border-amber-500 !ring-2 !ring-amber-500/20'
+                        : ''
+                  }`}
+                />
+                {watchedImei.length > 0 && (
+                  <span
+                    className={`absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono font-semibold pointer-events-none ${
+                      errors.device_imei
+                        ? 'text-rose-500'
+                        : watchedImei.length === 15
+                          ? 'text-emerald-500'
+                          : 'text-[var(--spatial-text-muted)]'
+                    }`}
+                  >
+                    {watchedImei.length}/15
+                  </span>
+                )}
+              </div>
+              {errors.device_imei ? (
+                <p className="text-[11px] text-rose-500 mt-1">
+                  {errors.device_imei.message} ({watchedImei.length}/15 digits entered)
+                </p>
+              ) : imeiAlphabetWarn ? (
+                <p className="text-[11px] text-amber-500 mt-1">
+                  Numbers only (0–9). Alphabets and symbols are not allowed.
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -921,8 +1147,10 @@ export const JobCreate = () => {
           className="relative z-10"
           hover={false}
         >
-          <div>
-            <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+          <div data-error-field="customer_complaint">
+            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
+              errors.customer_complaint ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
+            }`}>
               Reported Issue / Problem Description *
             </label>
             <textarea
@@ -930,7 +1158,9 @@ export const JobCreate = () => {
               maxLength={100}
               placeholder="e.g. Mobile is not charging. Dropped yesterday and screen flickers with horizontal lines."
               {...register('customer_complaint')}
-              className="w-full px-3.5 py-2.5 spatial-input rounded-xl text-xs leading-relaxed"
+              className={`w-full px-3.5 py-2.5 spatial-input rounded-xl text-xs leading-relaxed ${
+                errors.customer_complaint ? '!border-rose-500 !ring-2 !ring-rose-500/25' : ''
+              }`}
             />
             {errors.customer_complaint && (
               <p className="text-[11px] text-rose-500 mt-1">{errors.customer_complaint.message}</p>

@@ -154,7 +154,7 @@ export const SpatialSelect = ({
             : isOpen
             ? 'border-[#0071e3] dark:border-[#0a84ff] bg-[var(--spatial-bg-card)] ring-2 ring-[#0071e3]/20 dark:ring-[#0a84ff]/30 shadow-xs'
             : 'spatial-input hover:border-[var(--spatial-border-hover)]'
-        } ${error ? 'border-rose-500 ring-1 ring-rose-500/30' : ''} ${buttonClassName}`}
+        } ${error ? '!border-rose-500 ring-2 ring-rose-500/25' : ''} ${buttonClassName}`}
       >
         <span className="truncate flex-1 pr-2">
           {selectedOption ? (
