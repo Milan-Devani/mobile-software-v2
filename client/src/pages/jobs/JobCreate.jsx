@@ -89,6 +89,43 @@ export const JobCreate = () => {
   const [newCustState, setNewCustState] = useState('');
   const [newCustPostalCode, setNewCustPostalCode] = useState('');
   const [newCustDob, setNewCustDob] = useState('');
+  const [newCustNotes, setNewCustNotes] = useState('');
+  const [matchedCustomers, setMatchedCustomers] = useState([]);
+
+  useEffect(() => {
+    if (newCustPhone && newCustPhone.length >= 3) {
+      const matches = customers.filter(c =>
+        c.phone?.includes(newCustPhone) ||
+        c.whatsapp_number?.includes(newCustPhone) ||
+        c.alternate_phone?.includes(newCustPhone)
+      );
+      setMatchedCustomers(matches);
+    } else {
+      setMatchedCustomers([]);
+    }
+  }, [newCustPhone, customers]);
+
+  const handleSelectMatchedCustomer = (c) => {
+    setNewCustName(c.full_name || '');
+    setNewCustPhone(c.phone || '');
+    setNewCustEmail(c.email || '');
+    setNewCustWhatsapp(c.whatsapp_number || '');
+    setNewCustSameAsPhone(c.whatsapp_number === c.phone);
+    setNewCustHasAltPhone(!!(c.alternate_phone || c.alternate_whatsapp));
+    setNewCustAltPhone(c.alternate_phone || '');
+    setNewCustAltWhatsapp(c.alternate_whatsapp || '');
+    setNewCustAddress(c.address || '');
+    setNewCustCity(c.city || '');
+    setNewCustState(c.state || '');
+    setNewCustPostalCode(c.postal_code || '');
+    setNewCustDob(c.date_of_birth || '');
+    setNewCustNotes(c.notes || '');
+
+    // Also select this customer in the main form
+    setValue('customer_id', c.id, { shouldValidate: true });
+    setMatchedCustomers([]);
+    toast.success(`Customer "${c.full_name}" details auto-filled!`);
+  };
 
   const {
     register,
@@ -226,6 +263,7 @@ export const JobCreate = () => {
         city: newCustCity,
         state: newCustState,
         postal_code: newCustPostalCode,
+        notes: newCustNotes,
         date_of_birth: newCustDob || null,
       });
       toast.success(`Customer "${created.full_name}" registered!`);
@@ -247,6 +285,7 @@ export const JobCreate = () => {
       setNewCustState('');
       setNewCustPostalCode('');
       setNewCustDob('');
+      setNewCustNotes('');
     } catch (err) {
       toast.error(err.message || 'Failed to create customer');
     }
@@ -342,36 +381,291 @@ export const JobCreate = () => {
         >
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="flex-1">
-                <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
-                  Customer *
-                </label>
-                <SpatialSelect
-                  options={customers.map((c) => ({
-                    value: c.id,
-                    label: c.full_name,
-                    subtitle: c.phone,
-                    badge: c.customer_code || 'CUST',
-                  }))}
-                  value={watch('customer_id')}
-                  onChange={(val) => setValue('customer_id', val, { shouldValidate: true })}
-                  placeholder="-- Select Customer or Search by Name / Phone --"
-                  searchable
-                  searchPlaceholder="Search customer by name, phone, code..."
-                  error={errors.customer_id?.message}
-                />
-                <input type="hidden" {...register('customer_id')} />
-              </div>
-              <div className="sm:pt-5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  icon={Plus}
-                  onClick={() => setIsNewCustModalOpen(true)}
-                >
-                  New Customer
-                </Button>
+              <div className="flex-1 min-w-0 space-y-4">
+                {/* Search / Select Existing */}
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                    Select Existing Customer
+                  </label>
+                  <SpatialSelect
+                    options={customers.map((c) => ({
+                      value: c.id,
+                      label: c.full_name,
+                      subtitle: c.phone,
+                      badge: c.customer_code || 'CUST',
+                    }))}
+                    value={watch('customer_id')}
+                    onChange={(val) => setValue('customer_id', val, { shouldValidate: true })}
+                    placeholder="-- Select Customer or Search by Name / Phone --"
+                    searchable
+                    searchPlaceholder="Search customer by name, phone, code..."
+                    error={errors.customer_id?.message}
+                  />
+                  <input type="hidden" {...register('customer_id')} />
+                </div>
+
+                {/* Create New Inline */}
+                <div className="p-4 sm:p-5 bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] rounded-2xl space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-[var(--spatial-text-title)] uppercase tracking-wider">
+                      Or Register New Customer
+                    </h3>
+                    <span className="text-[11px] text-[var(--spatial-text-muted)]">
+                      Fields marked * are required
+                    </span>
+                  </div>
+
+                  {/* Row 1: Primary Contact (3 fields per row on desktop, responsive stack on smaller screens) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-start">
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Rahul Sharma"
+                        value={newCustName}
+                        onChange={(e) => setNewCustName(e.target.value)}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div className="relative">
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        Primary Phone *
+                      </label>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={PHONE_NUMBER_LENGTH}
+                        placeholder="e.g. 9876543210"
+                        value={newCustPhone}
+                        onChange={(e) => {
+                          const phone = sanitizePhoneNumber(e.target.value);
+                          setNewCustPhone(phone);
+                          if (newCustSameAsPhone) setNewCustWhatsapp(phone);
+                        }}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
+                      />
+                      {matchedCustomers.length > 0 && (
+                        <div className="absolute left-0 right-0 sm:min-w-[260px] top-full mt-1 bg-[#1c1c1e] text-white border border-gray-700 rounded-xl shadow-2xl z-50 max-h-48 overflow-y-auto">
+                          <div className="p-2 text-[10px] font-semibold text-gray-400 border-b border-gray-700">
+                            Existing customers found matching "{newCustPhone}":
+                          </div>
+                          {matchedCustomers.map((mc) => (
+                            <button
+                              type="button"
+                              key={mc.id}
+                              onClick={() => handleSelectMatchedCustomer(mc)}
+                              className="w-full text-left px-3 py-2 hover:bg-gray-800 flex items-center justify-between gap-2 text-xs border-b border-gray-800 last:border-0 transition-all"
+                            >
+                              <div className="min-w-0 truncate">
+                                <span className="font-semibold text-white">{mc.full_name}</span>
+                                <span className="text-[10px] text-gray-400 ml-2 font-mono">{mc.phone}</span>
+                              </div>
+                              <span className="text-[10px] text-blue-400 font-medium shrink-0">Click to fill</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="sm:col-span-2 md:col-span-1">
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        Email Address (Mail ID) *
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="e.g. customer@example.com"
+                        value={newCustEmail}
+                        onChange={(e) => setNewCustEmail(e.target.value)}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Phone & WhatsApp Checkboxes */}
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 sm:gap-6 pt-0.5">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs text-[var(--spatial-text-title)] font-medium select-none">
+                      <input
+                        type="checkbox"
+                        checked={newCustSameAsPhone}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setNewCustSameAsPhone(checked);
+                          if (checked) setNewCustWhatsapp(newCustPhone);
+                        }}
+                        className="w-4 h-4 text-[#0071e3] rounded accent-[#0071e3] cursor-pointer"
+                      />
+                      <span>WhatsApp number is same as Phone</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-xs text-[var(--spatial-text-title)] font-medium select-none">
+                      <input
+                        type="checkbox"
+                        checked={newCustHasAltPhone}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setNewCustHasAltPhone(checked);
+                          if (!checked) {
+                            setNewCustAltPhone('');
+                            setNewCustAltWhatsapp('');
+                          }
+                        }}
+                        className="w-4 h-4 text-[#0071e3] rounded accent-[#0071e3] cursor-pointer"
+                      />
+                      <span>Add Alternate Phone Number (In-Repair Contact)</span>
+                    </label>
+                  </div>
+
+                  {/* Conditional WhatsApp & Alternate Numbers (up to 3 fields per row) */}
+                  {(!newCustSameAsPhone || newCustHasAltPhone) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 p-3.5 rounded-xl border border-emerald-500/25 bg-[var(--spatial-bg-card)]/60 items-start">
+                      {!newCustSameAsPhone && (
+                        <div>
+                          <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                            WhatsApp Number *
+                          </label>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={PHONE_NUMBER_LENGTH}
+                            placeholder="e.g. 9876543210"
+                            value={newCustWhatsapp}
+                            onChange={(e) => setNewCustWhatsapp(sanitizePhoneNumber(e.target.value))}
+                            className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
+                          />
+                        </div>
+                      )}
+
+                      {newCustHasAltPhone && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                              Alternate Phone Number
+                            </label>
+                            <input
+                              type="tel"
+                              inputMode="numeric"
+                              maxLength={PHONE_NUMBER_LENGTH}
+                              placeholder="e.g. 9123456780"
+                              value={newCustAltPhone}
+                              onChange={(e) => {
+                                const phone = sanitizePhoneNumber(e.target.value);
+                                setNewCustAltPhone(phone);
+                                if (!newCustAltWhatsapp) setNewCustAltWhatsapp(phone);
+                              }}
+                              className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider mb-1">
+                              Alternate WhatsApp Number
+                            </label>
+                            <input
+                              type="tel"
+                              inputMode="numeric"
+                              maxLength={PHONE_NUMBER_LENGTH}
+                              placeholder="Active WP during repair"
+                              value={newCustAltWhatsapp}
+                              onChange={(e) => setNewCustAltWhatsapp(sanitizePhoneNumber(e.target.value))}
+                              className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono border-emerald-500/40 focus:border-emerald-500"
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Row 2 & Row 3: Personal & Address Details (3-column responsive grid) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-start">
+                    <div>
+                      <DateOfBirthField
+                        value={newCustDob}
+                        onChange={setNewCustDob}
+                        labelClassName="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        Address
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. House / Street / Area"
+                        value={newCustAddress}
+                        onChange={(e) => setNewCustAddress(e.target.value)}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        City
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Surat"
+                        value={newCustCity}
+                        onChange={(e) => setNewCustCity(e.target.value)}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        State
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Gujarat"
+                        value={newCustState}
+                        onChange={(e) => setNewCustState(e.target.value)}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 md:col-span-1">
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        Postal Code
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 395006"
+                        value={newCustPostalCode}
+                        onChange={(e) => setNewCustPostalCode(e.target.value)}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="col-span-full">
+                      <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                        Internal Notes
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Any special customer notes or preferences..."
+                        value={newCustNotes}
+                        onChange={(e) => setNewCustNotes(e.target.value)}
+                        className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:justify-end pt-1">
+                    {matchedCustomers.length === 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full sm:w-auto"
+                        onClick={handleQuickCustomerCreate}
+                      >
+                        Register & Select
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -705,7 +999,7 @@ export const JobCreate = () => {
             })}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-4 border-t border-[var(--spatial-border)]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-4 border-t border-[var(--spatial-border)] sm:items-end">
             <div>
               <label className="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/15 transition-all duration-150">
                 <input
@@ -720,6 +1014,9 @@ export const JobCreate = () => {
               </label>
             </div>
             <div>
+              <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                Additional Intake Condition Notes
+              </label>
               <input
                 type="text"
                 placeholder="Additional intake condition notes (e.g. Minor hairline scratch on rear camera lens)"
@@ -764,11 +1061,11 @@ export const JobCreate = () => {
         </Card>
 
         {/* Submit Bar */}
-        <div className="spatial-card p-4 rounded-2xl flex items-center justify-between gap-4">
+        <div className="spatial-card p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <p className="text-xs text-[var(--spatial-text-muted)]">
             A unique Job Number <span className="font-mono font-semibold text-[var(--spatial-text-title)]">(JOB-2026-XXXXXX)</span> will be generated automatically.
           </p>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-end gap-3">
             <Button
               variant="outline"
               onClick={() => navigate('/jobs')}
@@ -986,32 +1283,41 @@ export const JobCreate = () => {
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
+              <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                City
+              </label>
               <input
                 type="text"
                 placeholder="City (e.g. Surat)"
                 value={newCustCity}
                 onChange={(e) => setNewCustCity(e.target.value)}
-                className="w-full px-2.5 py-1.5 spatial-input rounded-xl text-xs"
+                className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
               />
             </div>
             <div>
+              <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                State
+              </label>
               <input
                 type="text"
                 placeholder="State (e.g. Gujarat)"
                 value={newCustState}
                 onChange={(e) => setNewCustState(e.target.value)}
-                className="w-full px-2.5 py-1.5 spatial-input rounded-xl text-xs"
+                className="w-full px-3 py-2 spatial-input rounded-xl text-xs"
               />
             </div>
             <div>
+              <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
+                Postal Code
+              </label>
               <input
                 type="text"
                 placeholder="Postal Code"
                 value={newCustPostalCode}
                 onChange={(e) => setNewCustPostalCode(e.target.value)}
-                className="w-full px-2.5 py-1.5 spatial-input rounded-xl text-xs font-mono"
+                className="w-full px-3 py-2 spatial-input rounded-xl text-xs font-mono"
               />
             </div>
           </div>
