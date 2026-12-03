@@ -15,6 +15,7 @@ import {
   Trash2,
   Star,
   ChevronsRight,
+  Wallet,
 } from 'lucide-react';
 import { logout } from '../../store/authSlice';
 import { setShopProfile } from '../../store/settingsSlice';
@@ -69,6 +70,7 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onToggleCollapse }
     { label: 'Customers', path: '/customers', icon: Users, roles: ['admin', 'developer', 'technician', 'staff'] },
     { label: 'Parts & Stock', path: '/parts', icon: Package, roles: ['admin', 'developer', 'technician', 'staff'] },
     { label: 'Payments', path: '/payments', icon: IndianRupee, roles: ['admin', 'developer', 'staff'] },
+    { label: 'Expense Tracker', path: '/expenses', icon: Wallet, roles: ['admin', 'developer', 'staff'] },
     { label: 'Google Reviews', path: '/reviews', icon: Star, roles: ['admin', 'developer', 'staff'] },
     { label: 'Notifications', path: '/notifications', icon: Bell, roles: ['admin', 'developer', 'staff', 'technician'] },
     { label: 'Shop Settings', path: '/settings', icon: Settings, roles: ['admin', 'developer'] },

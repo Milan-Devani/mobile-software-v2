@@ -3,6 +3,7 @@ import { getSupabase, isSupabaseConfigured } from '../config/supabase.js';
 import { createInitialSeedData } from './seedData.js';
 import { setupVendorRepo } from './vendorRepo.js';
 import { setupGoogleBusinessRepo } from './googleBusinessRepo.js';
+import { setupExpenseRepo } from './expenseRepo.js';
 
 // In-memory synchronized mirror of Supabase PostgreSQL tables
 let localDb = null;
@@ -246,6 +247,7 @@ export const syncFromSupabase = async () => {
         'review_requests',
         'google_business_connections',
         'google_business_reviews',
+        'expense_entries',
       ];
 
       const seedFallbackTables = new Set(['shops', 'roles', 'users']);
@@ -331,6 +333,7 @@ export const initDb = async () => {
   localDb.review_requests = localDb.review_requests || [];
   localDb.google_business_connections = localDb.google_business_connections || [];
   localDb.google_business_reviews = localDb.google_business_reviews || [];
+  localDb.expense_entries = localDb.expense_entries || [];
 
   if (isSupabaseConfigured()) {
     console.log('✅ Supabase PostgreSQL is connected as permanent primary database. Syncing live tables...');
@@ -550,6 +553,13 @@ const {
   googleBusinessConnections,
   googleBusinessReviews,
 } = setupGoogleBusinessRepo(
+  () => localDb,
+  supabaseHelpers,
+  () => db.settings,
+  () => ensureFreshSync(5000)
+);
+
+const { expenseEntries } = setupExpenseRepo(
   () => localDb,
   supabaseHelpers,
   () => db.settings,
@@ -3927,6 +3937,7 @@ export const db = {
       'vendors',
       'notifications',
       'notification_logs',
+      'expense_entries',
       'recycle_bin',
     ];
 
@@ -3957,6 +3968,7 @@ export const db = {
 
   googleBusinessConnections,
   googleBusinessReviews,
+  expenseEntries,
   ...vendorDbMethods,
 };
 

@@ -38,6 +38,7 @@ import deviceBridgeRoutes from './routes/deviceBridgeRoutes.js';
 import recycleBinRoutes from './routes/recycleBinRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
 import googleBusinessRoutes from './routes/googleBusinessRoutes.js';
+import expenseRoutes from './routes/expenseRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -150,6 +151,7 @@ app.use('/api/device-bridge', deviceBridgeRoutes);
 app.use('/api/recycle-bin', recycleBinRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/google-business', googleBusinessRoutes);
+app.use('/api/expenses', expenseRoutes);
 app.use('/api/public/reviews', (req, res, next) => {
   req.url = '/public' + req.url;
   reviewRoutes(req, res, next);

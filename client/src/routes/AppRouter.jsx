@@ -28,6 +28,7 @@ const CustomerReviewPage = lazyPage(() => import('../pages/public/CustomerReview
 const GoogleReviewsManagement = lazyPage(() => import('../pages/reviews/GoogleReviewsManagement'), 'GoogleReviewsManagement');
 const PartsList = lazyPage(() => import('../pages/parts/PartsList'), 'PartsList');
 const PaymentsList = lazyPage(() => import('../pages/payments/PaymentsList'), 'PaymentsList');
+const ExpenseTracker = lazyPage(() => import('../pages/expenses/ExpenseTracker'), 'ExpenseTracker');
 const NotificationLogs = lazyPage(() => import('../pages/notifications/NotificationLogs'), 'NotificationLogs');
 const Settings = lazyPage(() => import('../pages/settings/Settings'), 'Settings');
 const SalesList = lazyPage(() => import('../pages/sales/SalesList'), 'SalesList');
@@ -121,6 +122,16 @@ export const AppRouter = () => {
           element={
             <ProtectedRoute allowedRoles={['admin', 'developer', 'staff']}>
               {page(<PaymentsList />)}
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Expense & Cash Tracker (Got Money / Give Money) */}
+        <Route
+          path="expenses"
+          element={
+            <ProtectedRoute allowedRoles={['admin', 'developer', 'staff']}>
+              {page(<ExpenseTracker />)}
             </ProtectedRoute>
           }
         />
