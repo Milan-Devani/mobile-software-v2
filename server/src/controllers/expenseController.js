@@ -60,6 +60,10 @@ const updateExpenseSchema = z.object({
   entry_date: z.string().trim().max(60).optional(),
 });
 
+const bulkDeleteSchema = z.object({
+  ids: z.array(z.string().trim().min(1)).min(1, 'Select at least one entry to delete').max(500),
+});
+
 export const listExpenseEntries = async (req, res, next) => {
   try {
     const shop = await resolveAuthorizedShop(req);
@@ -200,6 +204,54 @@ export const deleteExpenseEntry = async (req, res, next) => {
     res.json({
       success: true,
       message: 'Entry deleted successfully.',
+    });
+  } catch (err) {
+    if (err.statusCode) return next(err);
+    next(err);
+  }
+};
+
+export const bulkDeleteExpenseEntries = async (req, res, next) => {
+  try {
+    const shop = await resolveAuthorizedShop(req);
+    const parsed = bulkDeleteSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      throw new AppError(parsed.error.issues[0]?.message || 'Select at least one entry to delete.', 400, 'VALIDATION_ERROR');
+    }
+
+    const uniqueIds = Array.from(new Set(parsed.data.ids));
+    const autoIds = [];
+    const manualIds = [];
+    for (const id of uniqueIds) {
+      if (id.startsWith('auto-')) {
+        autoIds.push(id);
+      } else if (UUID_REGEX.test(id)) {
+        manualIds.push(id);
+      } else {
+        throw new AppError(`Invalid expense entry ID: ${id}`, 400, 'INVALID_ID');
+      }
+    }
+
+    if (manualIds.length === 0) {
+      throw new AppError(
+        'Auto-generated repair/sale entries cannot be deleted here. Delete the payment or sale invoice if needed.',
+        400,
+        'AUTO_ENTRY_READONLY'
+      );
+    }
+
+    const deletedCount = await db.expenseEntries.bulkDelete(manualIds, shop.id);
+    if (deletedCount === 0) {
+      throw new AppError('No matching manual expense entries found to delete.', 404, 'EXPENSE_ENTRY_NOT_FOUND');
+    }
+
+    res.json({
+      success: true,
+      message: `${deletedCount} entry(s) deleted successfully.`,
+      data: {
+        deletedCount,
+        skippedAutoCount: autoIds.length,
+      },
     });
   } catch (err) {
     if (err.statusCode) return next(err);

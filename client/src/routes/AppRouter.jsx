@@ -27,7 +27,7 @@ const CustomerApprovalPage = lazyPage(() => import('../pages/public/CustomerAppr
 const CustomerReviewPage = lazyPage(() => import('../pages/public/CustomerReviewPage'), 'CustomerReviewPage');
 const GoogleReviewsManagement = lazyPage(() => import('../pages/reviews/GoogleReviewsManagement'), 'GoogleReviewsManagement');
 const PartsList = lazyPage(() => import('../pages/parts/PartsList'), 'PartsList');
-const PaymentsList = lazyPage(() => import('../pages/payments/PaymentsList'), 'PaymentsList');
+// Payment Ledger & Receipts section removed — use Expense & Cash Tracker (/expenses)
 const ExpenseTracker = lazyPage(() => import('../pages/expenses/ExpenseTracker'), 'ExpenseTracker');
 const NotificationLogs = lazyPage(() => import('../pages/notifications/NotificationLogs'), 'NotificationLogs');
 const Settings = lazyPage(() => import('../pages/settings/Settings'), 'Settings');
@@ -116,15 +116,8 @@ export const AppRouter = () => {
         <Route path="vendors/reports" element={page(<VendorReports />)} />
         <Route path="vendors/:id" element={page(<VendorDetail />)} /> */}
 
-        {/* Payments */}
-        <Route
-          path="payments"
-          element={
-            <ProtectedRoute allowedRoles={['admin', 'developer', 'staff']}>
-              {page(<PaymentsList />)}
-            </ProtectedRoute>
-          }
-        />
+        {/* Legacy /payments redirects to Expense & Cash Tracker */}
+        <Route path="payments" element={<Navigate to="/expenses" replace />} />
 
         {/* Expense & Cash Tracker (Got Money / Give Money) */}
         <Route

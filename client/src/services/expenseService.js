@@ -20,4 +20,9 @@ export const expenseService = {
     const res = await api.delete(`/expenses/${id}`);
     return res;
   },
+
+  bulkDeleteEntries: async (ids) => {
+    const res = await api.post('/expenses/bulk-delete', { ids });
+    return res;
+  },
 };

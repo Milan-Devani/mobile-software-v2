@@ -61,6 +61,7 @@ export const ExpenseStatementPrintable = ({
       <table className="w-full border-collapse text-[11px]">
         <thead>
           <tr className="bg-slate-200 text-slate-800 border-y border-slate-400">
+            <th className="py-2 px-2 text-left">Txn ID</th>
             <th className="py-2 px-2 text-left">Date</th>
             <th className="py-2 px-2 text-left">Type</th>
             <th className="py-2 px-2 text-left">Category & Particulars</th>
@@ -73,6 +74,9 @@ export const ExpenseStatementPrintable = ({
         <tbody>
           {entries.map((entry, idx) => (
             <tr key={entry.id || idx} className="border-b border-slate-200">
+              <td className="py-1.5 px-2 font-mono font-bold text-slate-800 whitespace-nowrap">
+                {entry.transaction_id || '—'}
+              </td>
               <td className="py-1.5 px-2 font-mono whitespace-nowrap">
                 {formatInvoiceDate(entry.entry_date || entry.created_at)}
               </td>

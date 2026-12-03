@@ -24,6 +24,44 @@ const resolveSaleTimestamp = (sale) => {
   return createdStr || new Date().toISOString();
 };
 
+const generateNextTransactionId = (entries = [], entryDate) => {
+  const d = entryDate ? new Date(entryDate) : new Date();
+  const year = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
+  const prefix = `TXN-${year}-`;
+  let maxSeq = 0;
+  for (const row of entries) {
+    const raw = String(row?.transaction_id || '').trim();
+    if (raw.startsWith(prefix)) {
+      const num = parseInt(raw.slice(prefix.length), 10);
+      if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+    }
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(5, '0')}`;
+};
+
+const shortIdToken = (val) =>
+  String(val || '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 6)
+    .toUpperCase() || '000001';
+
+const resolveUniqueTxnId = (candidate, usedIds, fallbackSeed) => {
+  const base = String(candidate || '').trim() || `TXN-${shortIdToken(fallbackSeed)}`;
+  if (!usedIds.has(base)) {
+    usedIds.add(base);
+    return base;
+  }
+  const suffix = shortIdToken(fallbackSeed);
+  let unique = `${base}-${suffix}`;
+  let counter = 2;
+  while (usedIds.has(unique)) {
+    unique = `${base}-${suffix}-${counter}`;
+    counter += 1;
+  }
+  usedIds.add(unique);
+  return unique;
+};
+
 export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRepo = null, ensureFreshSync = null) => {
   const { safeInsert, safeUpdate, safeDelete } = supabaseHelpers;
   let hydratedFallback = false;
@@ -110,27 +148,36 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
     const belongsToShop = (recordShopId) =>
       recordShopId ? recordShopId === shopId : primaryShop;
 
+    const usedTxnIds = new Set();
+
     // 1. Manual entries
     const manualRows = (localDb.expense_entries || [])
       .filter((e) => e.shop_id === shopId)
-      .map((e) => ({
-        id: e.id,
-        shop_id: e.shop_id,
-        entry_type: String(e.entry_type || 'GIVE').toUpperCase(),
-        source_type: 'MANUAL',
-        source_id: null,
-        category: e.category || (e.entry_type === 'GOT' ? 'Other Income' : 'Other Expense'),
-        amount: round2(e.amount),
-        payment_mode: String(e.payment_mode || 'CASH').toUpperCase(),
-        description: e.description || '',
-        reference_no: e.reference_no || '',
-        customer_name: '',
-        entry_date: e.entry_date || e.created_at,
-        created_by_name: e.created_by_name || 'Staff',
-        created_at: e.created_at,
-        link_path: null,
-        is_auto: false,
-      }));
+      .map((e) => {
+        const dt = new Date(e.entry_date || e.created_at || Date.now());
+        const yr = Number.isNaN(dt.getTime()) ? new Date().getFullYear() : dt.getFullYear();
+        const fallbackManualId = `TXN-${yr}-${shortIdToken(e.id)}`;
+        const transactionId = resolveUniqueTxnId(e.transaction_id || fallbackManualId, usedTxnIds, e.id);
+        return {
+          id: e.id,
+          transaction_id: transactionId,
+          shop_id: e.shop_id,
+          entry_type: String(e.entry_type || 'GIVE').toUpperCase(),
+          source_type: 'MANUAL',
+          source_id: null,
+          category: e.category || (e.entry_type === 'GOT' ? 'Other Income' : 'Other Expense'),
+          amount: round2(e.amount),
+          payment_mode: String(e.payment_mode || 'CASH').toUpperCase(),
+          description: e.description || '',
+          reference_no: e.reference_no || '',
+          customer_name: '',
+          entry_date: e.entry_date || e.created_at,
+          created_by_name: e.created_by_name || 'Staff',
+          created_at: e.created_at,
+          link_path: null,
+          is_auto: false,
+        };
+      });
 
     // 2. Automatic Got Money from Mobile Repair Payments
     const repairRows = (localDb.payments || [])
@@ -147,9 +194,12 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
         const deviceLabel = [device.brand, device.model].filter(Boolean).join(' ').trim();
         const custLabel = customer.full_name || 'Customer';
         const jobLabel = job.job_number || 'Repair Job';
+        const fallbackRepairTxn = `PAY-${shortIdToken(p.id)}`;
+        const transactionId = resolveUniqueTxnId(p.payment_number || fallbackRepairTxn, usedTxnIds, p.id);
 
         return {
           id: `auto-repair-${p.id}`,
+          transaction_id: transactionId,
           shop_id: shopId,
           entry_type: 'GOT',
           source_type: 'AUTO_REPAIR',
@@ -169,7 +219,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
           entry_date: p.paid_at || p.created_at,
           created_by_name: 'Auto (Repair)',
           created_at: p.created_at || p.paid_at,
-          link_path: job.id ? `/jobs/${job.id}` : '/payments',
+          link_path: job.id ? `/jobs/${job.id}` : null,
           is_auto: true,
         };
       });
@@ -194,9 +244,20 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
         const itemSummary = items.length > 1 ? `${firstItem} +${items.length - 1} more` : firstItem;
         const custLabel = s.customer_name || 'Walk-in Customer';
         const invLabel = s.invoice_number || (s.invoice_no_seq ? `Bill #${s.invoice_no_seq}` : 'Sale Bill');
+        const saleDate = resolveSaleTimestamp(s);
+        const dt = new Date(saleDate);
+        const yr = Number.isNaN(dt.getTime()) ? new Date().getFullYear() : dt.getFullYear();
+        const rawSeq = s.invoice_no_seq ? String(s.invoice_no_seq).padStart(5, '0') : '';
+        const saleTxnCandidate = rawSeq
+          ? `SAL-${yr}-${rawSeq}`
+          : s.invoice_number
+            ? `SAL-${String(s.invoice_number).trim()}`
+            : `SAL-${yr}-${shortIdToken(s.id)}`;
+        const transactionId = resolveUniqueTxnId(saleTxnCandidate, usedTxnIds, s.id);
 
         return {
           id: `auto-sale-${s.id}`,
+          transaction_id: transactionId,
           shop_id: shopId,
           entry_type: 'GOT',
           source_type: 'AUTO_SALE',
@@ -207,9 +268,9 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
           description: [`${invLabel} — ${itemSummary}`, custLabel].filter(Boolean).join(' • '),
           reference_no: invLabel,
           customer_name: custLabel,
-          entry_date: resolveSaleTimestamp(s),
+          entry_date: saleDate,
           created_by_name: s.issued_by_name || 'Auto (Sale)',
-          created_at: s.created_at || resolveSaleTimestamp(s),
+          created_at: s.created_at || saleDate,
           link_path: '/sales',
           is_auto: true,
         };
@@ -295,6 +356,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
         if (search && String(search).trim()) {
           const q = String(search).toLowerCase().trim();
           const match =
+            (r.transaction_id || '').toLowerCase().includes(q) ||
             (r.category || '').toLowerCase().includes(q) ||
             (r.description || '').toLowerCase().includes(q) ||
             (r.reference_no || '').toLowerCase().includes(q) ||
@@ -377,9 +439,15 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
       await ensureCollection();
       const localDb = getLocalDb();
       const nowIso = new Date().toISOString();
+      const entryDateIso = toIsoDateTime(data.entry_date);
+      const shopEntries = (localDb.expense_entries || []).filter((e) => e.shop_id === shopId);
+      const transactionId =
+        String(data.transaction_id || '').trim() ||
+        generateNextTransactionId(shopEntries, entryDateIso);
 
       const record = {
         id: data.id || uuidv4(),
+        transaction_id: transactionId,
         shop_id: shopId,
         entry_type: String(data.entry_type || 'GIVE').toUpperCase(),
         category: String(data.category || 'Other').trim(),
@@ -387,7 +455,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
         payment_mode: String(data.payment_mode || 'CASH').toUpperCase(),
         description: String(data.description || '').trim(),
         reference_no: String(data.reference_no || '').trim(),
-        entry_date: toIsoDateTime(data.entry_date),
+        entry_date: entryDateIso,
         created_by_user_id: data.created_by_user_id || null,
         created_by_name: String(data.created_by_name || 'Staff').trim(),
         created_at: nowIso,
@@ -462,6 +530,39 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
         await persistFallback();
       }
       return true;
+    },
+
+    bulkDelete: async (ids = [], shopId) => {
+      if (!Array.isArray(ids) || ids.length === 0 || !shopId) return 0;
+      await ensureCollection();
+      const localDb = getLocalDb();
+      const idSet = new Set(ids.map((v) => String(v)));
+      const matchingIds = (localDb.expense_entries || [])
+        .filter((e) => e.shop_id === shopId && idSet.has(String(e.id)))
+        .map((e) => e.id);
+
+      if (matchingIds.length === 0) return 0;
+
+      const matchSet = new Set(matchingIds);
+      localDb.expense_entries = (localDb.expense_entries || []).filter(
+        (e) => !(e.shop_id === shopId && matchSet.has(e.id))
+      );
+
+      let supabaseDeleted = false;
+      if (isSupabaseConfigured()) {
+        try {
+          const { error } = await getSupabase()
+            .from('expense_entries')
+            .delete()
+            .eq('shop_id', shopId)
+            .in('id', matchingIds);
+          if (!error) supabaseDeleted = true;
+        } catch (_) {}
+      }
+      if (!supabaseDeleted) {
+        await persistFallback();
+      }
+      return matchingIds.length;
     },
   };
 

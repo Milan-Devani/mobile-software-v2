@@ -197,6 +197,17 @@ async function runTests() {
   assert.equal(autoSaleEntry.entry_type, 'GOT');
   assert.equal(autoSaleEntry.amount, 1800);
 
+  // Unique Transaction IDs across EVERY unified row + searchable by Txn ID
+  const txnIds = entries.map((e) => e.transaction_id);
+  assert.ok(txnIds.every((id) => typeof id === 'string' && id.trim().length > 0), 'Every row must have a transaction_id');
+  assert.equal(new Set(txnIds).size, txnIds.length, 'Every row transaction_id must be strictly unique');
+
+  const rentTxnId = rentRes.json.data.entry.transaction_id;
+  assert.ok(rentTxnId?.startsWith('TXN-'), 'Manual entry must receive TXN-YYYY-NNNNN ID');
+  const txnSearchRes = await apiReq(`/expenses?search=${encodeURIComponent(rentTxnId)}`, { token: adminToken });
+  assert.equal(txnSearchRes.json.data.total, 1, 'Search by unique transaction_id must match exact entry');
+  assert.equal(txnSearchRes.json.data.entries[0].id, rentRes.json.data.entry.id);
+
   // Totals: Got = 5000 (manual) + 2500 (repair) + 1800 (sale) = 9300; Give = 12000 + 200 = 12200
   assert.equal(stats.repair_got, 2500);
   assert.equal(stats.sale_got, 1800);
@@ -248,7 +259,37 @@ async function runTests() {
   assert.equal(delNasto.status, 200);
   const afterDel = await apiReq('/expenses', { token: adminToken });
   assert.equal(afterDel.json.data.stats.total_give, 12000);
-  console.log('✅ 6. Multi-shop isolation & manual delete recalculation verified.');
+
+  // 7. Bulk Delete: guards + multi-shop isolation + batch removal
+  const bulkAutoReject = await apiReq('/expenses/bulk-delete', {
+    method: 'POST',
+    token: adminToken,
+    body: { ids: [autoRepairEntry.id] },
+  });
+  assert.equal(bulkAutoReject.status, 400, 'Pure auto-entry bulk delete must be blocked');
+
+  const rentId = rentRes.json.data.entry.id;
+  const manualGotId = manualGot.json.data.entry.id;
+  const crossShopBulk = await apiReq('/expenses/bulk-delete', {
+    method: 'POST',
+    token: shop2Token,
+    body: { ids: [rentId] },
+  });
+  assert.equal(crossShopBulk.status, 404, 'Shop 2 must not bulk-delete Shop 1 entries');
+
+  const bulkDelOk = await apiReq('/expenses/bulk-delete', {
+    method: 'POST',
+    token: adminToken,
+    body: { ids: [rentId, manualGotId] },
+  });
+  assert.equal(bulkDelOk.status, 200);
+  assert.equal(bulkDelOk.json.data.deletedCount, 2);
+
+  const afterBulk = await apiReq('/expenses', { token: adminToken });
+  assert.equal(afterBulk.json.data.stats.total_give, 0);
+  assert.equal(afterBulk.json.data.stats.manual_got, 0);
+  assert.equal(afterBulk.json.data.stats.total_got, 4300); // 2500 repair + 1800 sale remain intact
+  console.log('✅ 6 & 7. Multi-shop isolation, unique Txn ID search & bulk delete verified.');
 
   console.log('\n==================================================================');
   console.log('🎉 ALL 6 SIMPLE EXPENSE TRACKER INTEGRATION TESTS PASSED 100%!');

@@ -26,6 +26,7 @@ import { Button } from '../../components/common/Button';
 import { SpatialSelect } from '../../components/common/SpatialSelect';
 import { SpatialDateFilter } from '../../components/common/SpatialDateFilter';
 import { SpatialPagination } from '../../components/common/SpatialPagination';
+import { BulkActionBar } from '../../components/common/BulkActionBar';
 import { ExpenseEntryModal } from '../../components/expenses/ExpenseEntryModal';
 import { ExpenseStatementPrintable } from '../../components/expenses/ExpenseStatementPrintable';
 import { formatIndianCurrency, formatInvoiceDate } from '../../utils/billFormatters';
@@ -93,6 +94,10 @@ export const ExpenseTracker = () => {
   const [printEntries, setPrintEntries] = useState(null);
   const [printedAt, setPrintedAt] = useState(() => new Date().toISOString());
 
+  // Bulk Selection (Manual entries)
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+
   const beginRequest = useLatestRequest();
 
   const fetchEntries = useCallback(async () => {
@@ -146,6 +151,35 @@ export const ExpenseTracker = () => {
     ];
   }, [categories]);
 
+  const deletablePageEntries = useMemo(
+    () => entries.filter((entry) => !entry.is_auto),
+    [entries]
+  );
+
+  const isAllPageSelected =
+    deletablePageEntries.length > 0 &&
+    deletablePageEntries.every((entry) => selectedIds.includes(entry.id));
+
+  const handleSelectAll = (e) => {
+    const pageIds = deletablePageEntries.map((entry) => entry.id);
+    if (pageIds.length === 0) return;
+    if (e.target.checked) {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+    } else {
+      const pageIdSet = new Set(pageIds);
+      setSelectedIds((prev) => prev.filter((id) => !pageIdSet.has(id)));
+    }
+  };
+
+  const handleToggleSelect = (entry) => {
+    if (!entry || entry.is_auto) return;
+    setSelectedIds((prev) =>
+      prev.includes(entry.id)
+        ? prev.filter((id) => id !== entry.id)
+        : [...prev, entry.id]
+    );
+  };
+
   const openGiveModal = () => {
     setEditingEntry(null);
     setModalDefaultType('GIVE');
@@ -179,9 +213,38 @@ export const ExpenseTracker = () => {
     try {
       await expenseService.deleteEntry(entry.id);
       toast.success('Entry deleted.');
+      setSelectedIds((prev) => prev.filter((id) => id !== entry.id));
       fetchEntries();
     } catch (err) {
       toast.error(err.message || 'Failed to delete entry.');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0 || isBulkDeleting) return;
+
+    const confirm = await Swal.fire({
+      title: `Delete ${selectedIds.length} Selected Entries?`,
+      text: 'This will permanently remove the selected manual entries and recalculate your cash balance immediately.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#e11d48',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: `Yes, Delete (${selectedIds.length})`,
+      cancelButtonText: 'Cancel',
+    });
+    if (!confirm.isConfirmed) return;
+
+    try {
+      setIsBulkDeleting(true);
+      const res = await expenseService.bulkDeleteEntries(selectedIds);
+      toast.success(res?.message || `${selectedIds.length} entry(s) deleted.`);
+      setSelectedIds([]);
+      fetchEntries();
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete selected entries.');
+    } finally {
+      setIsBulkDeleting(false);
     }
   };
 
@@ -203,8 +266,9 @@ export const ExpenseTracker = () => {
         toast('No entries to export.', { icon: 'ℹ️' });
         return;
       }
-      const headers = ['Date', 'Type', 'Source', 'Category', 'Description', 'Reference', 'Payment Mode', 'Got Money (Rs)', 'Give Money (Rs)'];
+      const headers = ['Transaction ID', 'Date', 'Type', 'Source', 'Category', 'Description', 'Reference', 'Payment Mode', 'Got Money (Rs)', 'Give Money (Rs)'];
       const csvRows = rows.map((r) => [
+        `"${String(r.transaction_id || '').replace(/"/g, '""')}"`,
         `"${formatInvoiceDate(r.entry_date || r.created_at)}"`,
         `"${r.entry_type === 'GOT' ? 'Got Money (Credit)' : 'Give Money (Debit)'}"`,
         `"${r.source_type === 'AUTO_REPAIR' ? 'Auto Repair' : r.source_type === 'AUTO_SALE' ? 'Auto Sale' : 'Manual'}"`,
@@ -418,8 +482,9 @@ export const ExpenseTracker = () => {
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setPage(1);
+                  setSelectedIds([]);
                 }}
-                placeholder="Search category, customer, job, bill, notes..."
+                placeholder="Search Txn ID, category, customer, job, bill, notes..."
                 className="w-full pl-9 pr-3 py-2 spatial-input rounded-xl text-xs"
               />
             </div>
@@ -429,6 +494,7 @@ export const ExpenseTracker = () => {
               onChange={(val) => {
                 setEntryTypeFilter(val);
                 setPage(1);
+                setSelectedIds([]);
               }}
               options={[
                 { value: 'ALL', label: 'All Entries (Got & Give)' },
@@ -442,6 +508,7 @@ export const ExpenseTracker = () => {
               onChange={(val) => {
                 setSourceFilter(val);
                 setPage(1);
+                setSelectedIds([]);
               }}
               options={[
                 { value: 'ALL', label: 'All Sources' },
@@ -456,6 +523,7 @@ export const ExpenseTracker = () => {
               onChange={(val) => {
                 setCategoryFilter(val);
                 setPage(1);
+                setSelectedIds([]);
               }}
               options={categoryOptions}
               searchable
@@ -471,6 +539,7 @@ export const ExpenseTracker = () => {
                 setStartDate(s || '');
                 setEndDate(e || '');
                 setPage(1);
+                setSelectedIds([]);
               }}
             />
           </div>
@@ -485,6 +554,7 @@ export const ExpenseTracker = () => {
                 onClick={() => {
                   setPaymentModeFilter(mode);
                   setPage(1);
+                  setSelectedIds([]);
                 }}
                 className={`px-2.5 py-1 rounded-lg font-semibold border transition-all cursor-pointer ${
                   paymentModeFilter === mode
@@ -497,8 +567,21 @@ export const ExpenseTracker = () => {
             ))}
           </div>
 
+          {canDelete && (
+            <BulkActionBar
+              selectedCount={selectedIds.length}
+              onClearSelection={() => setSelectedIds([])}
+              onBulkDelete={handleBulkDelete}
+              deleteLabel={
+                isBulkDeleting
+                  ? 'Deleting...'
+                  : `Delete Selected (${selectedIds.length})`
+              }
+            />
+          )}
+
           {loading ? (
-            <TableSkeleton rows={6} cols={6} />
+            <TableSkeleton rows={6} cols={8} />
           ) : entries.length === 0 ? (
             <EmptyState
               icon={Wallet}
@@ -514,6 +597,23 @@ export const ExpenseTracker = () => {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[var(--spatial-bg-card-subtle)] border-b border-[var(--spatial-border)] text-[var(--spatial-text-muted)] uppercase text-[10px] font-bold whitespace-nowrap">
                     <tr>
+                      {canDelete && (
+                        <th className="px-3 py-3 w-10 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isAllPageSelected}
+                            disabled={deletablePageEntries.length === 0}
+                            onChange={handleSelectAll}
+                            className="w-4 h-4 rounded border-[var(--spatial-border)] accent-[#0071e3] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title={
+                              deletablePageEntries.length > 0
+                                ? 'Select all manual entries on this page'
+                                : 'Only auto-synced entries on this page'
+                            }
+                          />
+                        </th>
+                      )}
+                      <th className="px-4 py-3">Txn ID</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Type</th>
                       <th className="px-4 py-3">Category & Details</th>
@@ -528,11 +628,39 @@ export const ExpenseTracker = () => {
                     {entries.map((entry) => {
                       const isGot = entry.entry_type === 'GOT';
                       const srcMeta = SOURCE_BADGE[entry.source_type] || SOURCE_BADGE.MANUAL;
+                      const isSelected = !entry.is_auto && selectedIds.includes(entry.id);
                       return (
                         <tr
                           key={entry.id}
-                          className="hover:bg-[var(--spatial-bg-card-subtle)] transition-colors"
+                          className={`transition-colors ${
+                            isSelected
+                              ? 'bg-sky-500/10'
+                              : 'hover:bg-[var(--spatial-bg-card-subtle)]'
+                          }`}
                         >
+                          {canDelete && (
+                            <td className="px-3 py-3 text-center">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                disabled={entry.is_auto}
+                                onChange={() => handleToggleSelect(entry)}
+                                className="w-4 h-4 rounded border-[var(--spatial-border)] accent-[#0071e3] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                                title={
+                                  entry.is_auto
+                                    ? 'Auto-synced entry (manage from Repair Job or Sales Bill)'
+                                    : 'Select entry for bulk delete'
+                                }
+                              />
+                            </td>
+                          )}
+
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] text-[var(--spatial-text-title)] select-all">
+                              {entry.transaction_id || '—'}
+                            </span>
+                          </td>
+
                           <td className="px-4 py-3 font-mono text-[11px] text-[var(--spatial-text-muted)] whitespace-nowrap">
                             {formatInvoiceDate(entry.entry_date || entry.created_at)}
                           </td>
@@ -645,32 +773,70 @@ export const ExpenseTracker = () => {
 
               {/* Mobile Card Layout */}
               <div className="md:hidden space-y-2.5">
+                {canDelete && deletablePageEntries.length > 0 && (
+                  <label className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] text-xs cursor-pointer select-none">
+                    <span className="font-semibold text-[var(--spatial-text-title)] flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={isAllPageSelected}
+                        onChange={handleSelectAll}
+                        className="w-4 h-4 rounded border-[var(--spatial-border)] accent-[#0071e3] cursor-pointer"
+                      />
+                      Select All Manual Entries ({deletablePageEntries.length})
+                    </span>
+                    {selectedIds.length > 0 && (
+                      <span className="text-[11px] font-mono font-bold text-[#0a84ff]">
+                        {selectedIds.length} selected
+                      </span>
+                    )}
+                  </label>
+                )}
+
                 {entries.map((entry) => {
                   const isGot = entry.entry_type === 'GOT';
                   const srcMeta = SOURCE_BADGE[entry.source_type] || SOURCE_BADGE.MANUAL;
+                  const isSelected = !entry.is_auto && selectedIds.includes(entry.id);
                   return (
                     <div
                       key={entry.id}
-                      className="p-3.5 rounded-xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] space-y-2 text-xs"
+                      className={`p-3.5 rounded-xl border space-y-2 text-xs transition-colors ${
+                        isSelected
+                          ? 'bg-sky-500/10 border-sky-500/50'
+                          : 'bg-[var(--spatial-bg-card-subtle)] border-[var(--spatial-border)]'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
-                                isGot
-                                  ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                                  : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                              }`}
-                            >
-                              {isGot ? 'GOT MONEY' : 'GIVE MONEY'}
-                            </span>
-                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${srcMeta.className}`}>
-                              {srcMeta.label}
-                            </span>
-                          </div>
-                          <div className="font-bold text-sm text-[var(--spatial-text-title)] pt-0.5">
-                            {entry.category}
+                        <div className="min-w-0 space-y-0.5 flex items-start gap-2.5">
+                          {canDelete && (
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              disabled={entry.is_auto}
+                              onChange={() => handleToggleSelect(entry)}
+                              className="mt-0.5 w-4 h-4 rounded border-[var(--spatial-border)] accent-[#0071e3] shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                            />
+                          )}
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold bg-[var(--spatial-bg-card)] border border-[var(--spatial-border)] text-[var(--spatial-text-title)]">
+                                {entry.transaction_id || '—'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                                  isGot
+                                    ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                    : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                                }`}
+                              >
+                                {isGot ? 'GOT MONEY' : 'GIVE MONEY'}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${srcMeta.className}`}>
+                                {srcMeta.label}
+                              </span>
+                            </div>
+                            <div className="font-bold text-sm text-[var(--spatial-text-title)] pt-0.5">
+                              {entry.category}
+                            </div>
                           </div>
                         </div>
 
