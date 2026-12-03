@@ -257,7 +257,15 @@ export const GoogleBusinessProfileTab = () => {
   const handleToggleAutoReplyImmediate = async (nextVal) => {
     const conn = statusPayload?.connection || {};
     if (nextVal && (conn.connection_status !== 'CONNECTED' || !conn.location_resource_name)) {
-      toast.error('Connect your Google Account and confirm a business location before enabling automatic replies.');
+      if (conn.connection_status === 'CONNECTED_SELECT_LOCATION' && availableLocations.length > 0) {
+        toast.error('Please click "Confirm Location" first to activate your Business Profile, then enable automatic replies.');
+        const locBox = document.getElementById('gbp-location-selector');
+        if (locBox) {
+          locBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      } else {
+        toast.error('Connect your Google Account and confirm a business location before enabling automatic replies.');
+      }
       return;
     }
     const prev = configForm.auto_reply_enabled;
@@ -440,11 +448,12 @@ export const GoogleBusinessProfileTab = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card
+          className="min-w-0"
           title="Google Business Profile Connection"
           subtitle="Official OAuth 2.0 connection — never asks for Gmail password or OTP"
           action={
             canManage && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 {hasAnyToken && (
                   <Button
                     type="button"
@@ -474,34 +483,41 @@ export const GoogleBusinessProfileTab = () => {
             )
           }
         >
-          <div className="space-y-4 text-xs">
-            <div className="p-3.5 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--spatial-text-muted)] flex items-center gap-1.5">
+          <div className="space-y-4 text-xs min-w-0">
+            <div className="p-3.5 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span className="text-[var(--spatial-text-muted)] flex items-center gap-1.5 shrink-0">
                   <Mail className="w-3.5 h-3.5 text-sky-400" /> Google Account:
                 </span>
-                <span className="font-mono font-semibold text-[var(--spatial-text-title)]">
+                <span className="font-mono font-semibold text-[var(--spatial-text-title)] truncate min-w-0 text-right">
                   {conn.google_account_email || (hasAnyToken ? 'Authorized Account' : 'Not Connected')}
                 </span>
               </div>
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-2 min-w-0">
                 <span className="text-[var(--spatial-text-muted)] flex items-center gap-1.5 shrink-0">
                   <MapPin className="w-3.5 h-3.5 text-emerald-400" /> Business Location:
                 </span>
-                <div className="text-right">
-                  <span className="font-bold text-[var(--spatial-text-title)] block">
+                <div className="text-right min-w-0">
+                  <span className="font-bold text-[var(--spatial-text-title)] block break-words">
                     {conn.business_name || 'No location selected'}
                   </span>
                   {conn.location_address && (
-                    <span className="text-[11px] text-[var(--spatial-text-muted)] block">{conn.location_address}</span>
+                    <span className="text-[11px] text-[var(--spatial-text-muted)] block break-words">{conn.location_address}</span>
                   )}
                 </div>
               </div>
             </div>
 
             {canManage && hasAnyToken && (
-              <div className="p-3.5 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] space-y-2.5">
-                <div className="flex items-center justify-between">
+              <div
+                id="gbp-location-selector"
+                className={`p-3.5 rounded-2xl border space-y-2.5 min-w-0 transition-colors ${
+                  needsLocationSelect && availableLocations.length > 0
+                    ? 'bg-amber-500/8 border-amber-500/40'
+                    : 'bg-[var(--spatial-bg-card-subtle)] border-[var(--spatial-border)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
                   <label className="font-bold text-[var(--spatial-text-title)] uppercase text-[11px]">
                     Select Business Location ({availableLocations.length})
                   </label>
@@ -509,7 +525,7 @@ export const GoogleBusinessProfileTab = () => {
                     type="button"
                     onClick={handleRefreshLocations}
                     disabled={isFetchingLocations}
-                    className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <RefreshCw className={`w-3 h-3 ${isFetchingLocations ? 'animate-spin' : ''}`} />
                     <span>Refresh</span>
@@ -521,20 +537,34 @@ export const GoogleBusinessProfileTab = () => {
                     No locations loaded yet. Ensure your Google Account manages a Business Profile and Business Profile API access is approved, then click Refresh.
                   </p>
                 ) : (
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <div className="flex-1">
-                      <SpatialSelect
-                        value={selectedLocationInput}
-                        onChange={setSelectedLocationInput}
-                        options={availableLocations.map((loc) => ({
-                          value: loc.location_resource_name,
-                          label: `${loc.business_name}${loc.address ? ` — ${loc.address}` : ''}`,
-                        }))}
-                      />
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
+                      <div className="flex-1 min-w-0">
+                        <SpatialSelect
+                          value={selectedLocationInput}
+                          onChange={setSelectedLocationInput}
+                          options={availableLocations.map((loc) => ({
+                            value: loc.location_resource_name,
+                            label: `${loc.business_name}${loc.address ? ` — ${loc.address}` : ''}`,
+                          }))}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        onClick={handleConfirmLocation}
+                        loading={isSelectingLocation}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        Confirm Location
+                      </Button>
                     </div>
-                    <Button type="button" size="sm" variant="primary" onClick={handleConfirmLocation} loading={isSelectingLocation}>
-                      Confirm Location
-                    </Button>
+                    {needsLocationSelect && (
+                      <p className="text-[11px] text-amber-400 font-medium">
+                        Location detected! Click <span className="font-bold">Confirm Location</span> to activate your Business Profile.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -576,18 +606,19 @@ export const GoogleBusinessProfileTab = () => {
         </Card>
 
         <Card
+          className="min-w-0"
           title="Gemini AI Automatic Reply Settings"
           subtitle="Remains disabled until explicitly enabled by the shop owner"
         >
           <form onSubmit={handleSaveConfig} className="space-y-3.5 text-xs">
-            <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)]">
-              <div>
+            <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)]">
+              <div className="min-w-0">
                 <p className="font-bold text-[var(--spatial-text-title)]">Enable Automatic AI Replies</p>
                 <p className="text-[11px] text-[var(--spatial-text-muted)]">
                   Automatically generate and publish replies to eligible new Google reviews
                 </p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
                 <input
                   type="checkbox"
                   disabled={!canManage}
@@ -632,8 +663,8 @@ export const GoogleBusinessProfileTab = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-3 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)]">
-              <div>
+            <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)]">
+              <div className="min-w-0">
                 <p className="font-bold text-[var(--spatial-text-title)]">Hold Negative & Complaint Reviews for Approval</p>
                 <p className="text-[11px] text-[var(--spatial-text-muted)]">
                   Hold 1–3 star reviews, refund disputes, and complaints for manual approval (recommended)
@@ -644,7 +675,7 @@ export const GoogleBusinessProfileTab = () => {
                 disabled={!canManage}
                 checked={configForm.require_negative_approval}
                 onChange={(e) => setConfigForm({ ...configForm, require_negative_approval: e.target.checked })}
-                className="w-4 h-4 rounded text-sky-500 cursor-pointer"
+                className="w-4 h-4 rounded text-sky-500 cursor-pointer shrink-0"
               />
             </div>
 
@@ -699,8 +730,8 @@ export const GoogleBusinessProfileTab = () => {
               />
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="w-44">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-wrap">
+              <div className="w-full sm:w-44">
                 <SpatialSelect
                   value={statusFilter}
                   onChange={(val) => {
@@ -718,7 +749,7 @@ export const GoogleBusinessProfileTab = () => {
                 />
               </div>
 
-              <div className="w-36">
+              <div className="w-full sm:w-36">
                 <SpatialSelect
                   value={ratingFilter}
                   onChange={(val) => {

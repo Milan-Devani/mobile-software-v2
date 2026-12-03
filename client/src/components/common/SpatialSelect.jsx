@@ -142,13 +142,13 @@ export const SpatialSelect = ({
   };
 
   return (
-    <div className={`relative w-full ${isOpen ? 'z-50' : 'z-auto'} ${className}`} ref={containerRef}>
+    <div className={`relative w-full min-w-0 ${isOpen ? 'z-50' : 'z-auto'} ${className}`} ref={containerRef}>
       {/* Trigger Button */}
       <button
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl border transition-all text-left select-none ${
+        className={`w-full min-w-0 overflow-hidden flex items-center justify-between px-3 py-2 text-xs rounded-xl border transition-all text-left select-none ${
           disabled
             ? 'opacity-50 cursor-not-allowed bg-[var(--spatial-bg-card-subtle)] border-[var(--spatial-border)]'
             : isOpen
@@ -156,10 +156,10 @@ export const SpatialSelect = ({
             : 'spatial-input hover:border-[var(--spatial-border-hover)]'
         } ${error ? '!border-rose-500 ring-2 ring-rose-500/25' : ''} ${buttonClassName}`}
       >
-        <span className="truncate flex-1 pr-2">
+        <span className="truncate flex-1 min-w-0 pr-2">
           {selectedOption ? (
-            <span className="flex items-center gap-2">
-              <span className="font-semibold text-[var(--spatial-text-title)] truncate">
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="font-semibold text-[var(--spatial-text-title)] truncate min-w-0">
                 {selectedOption.label}
               </span>
               {selectedOption.badge && (
@@ -169,7 +169,7 @@ export const SpatialSelect = ({
               )}
             </span>
           ) : (
-            <span className="text-[var(--spatial-text-muted)] font-normal">{placeholder}</span>
+            <span className="text-[var(--spatial-text-muted)] font-normal block truncate">{placeholder}</span>
           )}
         </span>
         <ChevronDown
