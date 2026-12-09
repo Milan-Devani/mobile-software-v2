@@ -26,7 +26,7 @@ export const authenticateToken = async (req, res, next) => {
       });
     }
 
-    if (user.is_active === false) {
+    if (user.is_active === false || String(user.email || '').startsWith('deleted_')) {
       return res.status(403).json({
         success: false,
         message: 'Your account has been deactivated. Please contact your administrator.',

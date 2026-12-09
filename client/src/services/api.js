@@ -72,8 +72,8 @@ api.interceptors.response.use(
       return api(config);
     }
 
-    // Handle token expiration or unauthorized access
-    if (status === 401) {
+    // Handle token expiration, removed account, or unauthorized access
+    if (status === 401 || (status === 403 && errorData?.code === 'AUTH_ACCOUNT_DISABLED')) {
       const isAuthRoute =
         window.location.pathname.startsWith('/login') ||
         window.location.pathname.startsWith('/repair/') ||

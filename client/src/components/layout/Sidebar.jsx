@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import {
@@ -38,9 +38,11 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onToggleCollapse }
   }, [dispatch]);
 
   const { isDark } = useTheme();
-  const logoUrl = isDark
+  const [failedLogoUrl, setFailedLogoUrl] = useState(null);
+  const logoUrl = (isDark
     ? (shop?.logo_url_dark || shop?.logo_url)
-    : (shop?.logo_url || shop?.logo_url_dark);
+    : (shop?.logo_url || shop?.logo_url_dark))?.trim();
+  const hasLogo = Boolean(logoUrl) && failedLogoUrl !== logoUrl;
 
   const handleLogout = async () => {
     // sweetalert2 is loaded on demand so it stays out of the initial bundle.
@@ -95,19 +97,39 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onToggleCollapse }
         }`}
       >
         {/* Apple Brand Header */}
-        <div className={`h-16 flex items-center border-b border-[var(--spatial-border)] ${collapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            {logoUrl ? (
+        <div className={`h-16 flex items-center border-b border-[var(--spatial-border)] ${collapsed ? 'justify-center px-2' : 'justify-between px-3.5'}`}>
+          <div className={`flex items-center gap-2.5 min-w-0 ${collapsed ? 'justify-center' : 'flex-1'}`}>
+            {hasLogo ? (
               <img
                 src={logoUrl}
                 alt={shop?.name || 'Shop Logo'}
-                className="w-full h-12 object-contain"
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                className={collapsed ? 'w-10 h-10 object-contain' : 'w-full h-12 object-contain'}
+                onError={() => setFailedLogoUrl(logoUrl)}
               />
             ) : (
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#0077ed] to-[#0066cc] dark:from-[#0a84ff] dark:to-[#0071e3] flex items-center justify-center text-white shadow-sm shadow-blue-500/20 shrink-0">
-                <Smartphone className="w-5 h-5 stroke-[2.2]" />
-              </div>
+              <>
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#0077ed] to-[#0066cc] dark:from-[#0a84ff] dark:to-[#0071e3] flex items-center justify-center text-white shadow-sm shadow-blue-500/20 shrink-0">
+                  <Smartphone className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                {!collapsed && (
+                  <div className="min-w-0 flex-1">
+                    <h1
+                      title="Demo mobile care"
+                      className="font-bold text-[var(--spatial-text-title)] text-[13px] tracking-tight leading-tight line-clamp-2 break-words"
+                    >
+                      Demo mobile care
+                    </h1>
+                    {shop?.tagline?.trim() && (
+                      <p
+                        title={shop.tagline}
+                        className="text-[10px] text-[#0071e3] dark:text-[#0a84ff] font-medium tracking-wide truncate mt-0.5"
+                      >
+                        {shop.tagline.trim()}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
           {/* {!collapsed && (

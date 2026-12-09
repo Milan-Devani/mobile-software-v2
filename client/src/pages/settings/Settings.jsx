@@ -545,15 +545,16 @@ export const Settings = () => {
   };
 
   const handleBulkDeleteUsers = async () => {
-    const validIds = userSelectedIds.filter((id) => id !== user?.id);
+    if (isBulkDeletingUsers) return;
+    const validIds = userSelectedIds.filter((id) => id && id !== user?.id);
     if (validIds.length === 0) {
-      toast.error('Cannot delete your own active account.');
+      toast.error('Please select at least one staff account to delete.');
       return;
     }
 
     const result = await Swal.fire({
       title: `Delete ${validIds.length} Staff Member(s)?`,
-      text: 'Are you sure you want to remove the selected staff accounts? This action cannot be undone.',
+      text: 'Selected staff accounts will lose login access immediately. This action cannot be undone.',
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#e11d48',
@@ -585,21 +586,28 @@ export const Settings = () => {
   const paginatedUsers = usersList;
   const totalUserPages = Math.ceil(usersTotal / userPageSize) || 1;
 
+  const selectableUsers = isAdminLike
+    ? paginatedUsers.filter((u) => u.id !== user?.id)
+    : [];
+  const selectedDeletableIds = userSelectedIds.filter((id) => id && id !== user?.id);
+
   const isAllCurrentPageUsersSelected =
-    paginatedUsers.length > 0 &&
-    paginatedUsers.every((u) => userSelectedIds.includes(u.id));
+    selectableUsers.length > 0 &&
+    selectableUsers.every((u) => userSelectedIds.includes(u.id));
 
   const handleSelectAllUsers = (e) => {
+    if (!isAdminLike) return;
     if (e.target.checked) {
-      const pageIds = paginatedUsers.map((u) => u.id);
-      setUserSelectedIds(Array.from(new Set([...userSelectedIds, ...pageIds])));
+      const pageIds = selectableUsers.map((u) => u.id);
+      setUserSelectedIds(Array.from(new Set([...selectedDeletableIds, ...pageIds])));
     } else {
-      const pageIdSet = new Set(paginatedUsers.map((u) => u.id));
-      setUserSelectedIds(userSelectedIds.filter((id) => !pageIdSet.has(id)));
+      const pageIdSet = new Set(selectableUsers.map((u) => u.id));
+      setUserSelectedIds(selectedDeletableIds.filter((id) => !pageIdSet.has(id)));
     }
   };
 
   const handleToggleUser = (id) => {
+    if (!isAdminLike || !id || id === user?.id) return;
     setUserSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
@@ -1384,6 +1392,20 @@ export const Settings = () => {
               </div>
             </div>
 
+            {/* Bulk Action Bar for Users */}
+            {isAdminLike && (
+              <BulkActionBar
+                selectedCount={selectedDeletableIds.length}
+                onClearSelection={() => setUserSelectedIds([])}
+                onBulkDelete={handleBulkDeleteUsers}
+                deleteLabel={
+                  isBulkDeletingUsers
+                    ? 'Deleting...'
+                    : `Delete Selected (${selectedDeletableIds.length})`
+                }
+              />
+            )}
+
             {/* Responsive User Display: Cards on mobile, Sleek Table on Desktop */}
             {usersTotal === 0 ? (
               <EmptyState
@@ -1416,8 +1438,10 @@ export const Settings = () => {
                             <input
                               type="checkbox"
                               checked={isSelected}
+                              disabled={!isAdminLike || isCurrentUser}
                               onChange={() => handleToggleUser(u.id)}
-                              className="rounded border-[var(--spatial-border)] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer"
+                              title={isCurrentUser ? 'You cannot delete your own active account' : 'Select staff member'}
+                              className="rounded border-[var(--spatial-border)] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             />
                             <div className="w-9 h-9 rounded-full bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 font-bold text-xs uppercase">
                               {u.full_name ? u.full_name.charAt(0) : 'U'}
@@ -1475,9 +1499,10 @@ export const Settings = () => {
                           <input
                             type="checkbox"
                             checked={isAllCurrentPageUsersSelected}
+                            disabled={!isAdminLike || selectableUsers.length === 0}
                             onChange={handleSelectAllUsers}
-                            className="rounded border-[var(--spatial-border)] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer"
-                            title="Select all on this page"
+                            className="rounded border-[var(--spatial-border)] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="Select all staff members on this page"
                           />
                         </th>
                         <th className="px-5 py-3 whitespace-nowrap">Team Member</th>
@@ -1507,8 +1532,10 @@ export const Settings = () => {
                               <input
                                 type="checkbox"
                                 checked={isSelected}
+                                disabled={!isAdminLike || isCurrentUser}
                                 onChange={() => handleToggleUser(u.id)}
-                                className="rounded border-[var(--spatial-border)] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer"
+                                title={isCurrentUser ? 'You cannot delete your own active account' : 'Select staff member'}
+                                className="rounded border-[var(--spatial-border)] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                               />
                             </td>
                             <td className="px-5 py-3.5 whitespace-nowrap">
@@ -1575,15 +1602,6 @@ export const Settings = () => {
               </>
             )}
           </Card>
-
-          {/* Bulk Action Bar for Users */}
-          <BulkActionBar
-            selectedCount={userSelectedIds.length}
-            onClear={() => setUserSelectedIds([])}
-            onDelete={handleBulkDeleteUsers}
-            isDeleting={isBulkDeletingUsers}
-            itemLabel="staff member"
-          />
         </div>
       )}
 

@@ -620,11 +620,18 @@ export const db = {
       return safe;
     },
     list: async () => {
+      const isVisibleUser = (u) =>
+        u && u.is_active !== false && !String(u.email || '').startsWith('deleted_');
       if (isSupabaseConfigured()) {
-        const { data } = await getSupabase().from('users').select('id, role_id, full_name, email, phone, is_active, created_at');
-        return data || [];
+        const { data, error } = await getSupabase()
+          .from('users')
+          .select('id, role_id, full_name, email, phone, is_active, created_at');
+        if (error) throw error;
+        return (data || []).filter(isVisibleUser);
       }
-      return (localDb.users || []).map(({ password_hash, ...u }) => u);
+      return (localDb.users || [])
+        .filter(isVisibleUser)
+        .map(({ password_hash, ...u }) => u);
     },
     create: async (userData) => {
       const newUser = {
@@ -634,41 +641,97 @@ export const db = {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       };
-      localDb.users.push(newUser);
       if (isSupabaseConfigured()) {
         const { data, error } = await getSupabase().from('users').insert(newUser).select().single();
         if (error) throw error;
-        const { password_hash: _ph, ...safeData } = data || newUser;
+        const created = data || newUser;
+        localDb.users.push(created);
+        saveLocalDb();
+        const { password_hash: _ph, ...safeData } = created;
         return safeData;
       }
+      localDb.users.push(newUser);
+      saveLocalDb();
       const { password_hash, ...safe } = newUser;
       return safe;
     },
-    delete: async (id, currentUserId) => {
+    delete: async (id, currentUserId, actorRole = null) => {
       if (id === currentUserId) {
         throw new Error('You cannot delete your own active account.');
       }
-      const idx = (localDb.users || []).findIndex(u => u.id === id);
-      if (idx !== -1) {
-        localDb.users.splice(idx, 1);
-      }
-      if (isSupabaseConfigured()) {
-        await safeSupabaseDelete('users', id);
-      }
-      return true;
+      const deletedCount = await db.users.bulkDelete([id], currentUserId, actorRole);
+      return deletedCount > 0;
     },
-    bulkDelete: async (ids, currentUserId) => {
-      const validIds = (ids || []).filter(id => id !== currentUserId);
-      if (validIds.length === 0) return 0;
-      const initialCount = (localDb.users || []).length;
-      localDb.users = (localDb.users || []).filter(u => !validIds.includes(u.id));
-      const deletedCount = initialCount - (localDb.users || []).length;
-      if (isSupabaseConfigured() && validIds.length > 0) {
-        try {
-          await getSupabase().from('users').delete().in('id', validIds);
-        } catch (_) {}
+    bulkDelete: async (ids, currentUserId, actorRole = null) => {
+      const candidateIds = Array.from(new Set((ids || []).filter((id) => id && id !== currentUserId)));
+      if (candidateIds.length === 0) return 0;
+
+      const filterAllowed = (rows) =>
+        (rows || []).filter(
+          (u) => u && candidateIds.includes(u.id) && (actorRole === 'developer' || !actorRole || u.role_id !== 'developer')
+        );
+
+      let removedIds = [];
+
+      if (isSupabaseConfigured()) {
+        const supabase = getSupabase();
+        const { data: targetRows, error: fetchErr } = await supabase
+          .from('users')
+          .select('id, email, role_id')
+          .in('id', candidateIds);
+        if (fetchErr) throw fetchErr;
+
+        const deletableRows = filterAllowed(targetRows);
+        const deletableIds = deletableRows.map((u) => u.id);
+        if (deletableIds.length === 0) return 0;
+
+        const { error: batchDeleteErr } = await supabase
+          .from('users')
+          .delete()
+          .in('id', deletableIds);
+
+        if (!batchDeleteErr) {
+          removedIds = deletableIds;
+        } else {
+          // Fall back row-by-row so foreign-key constrained accounts are revoked & scrubbed cleanly
+          for (const target of deletableRows) {
+            const { error: singleErr } = await supabase
+              .from('users')
+              .delete()
+              .eq('id', target.id);
+            if (!singleErr) {
+              removedIds.push(target.id);
+              continue;
+            }
+            if (singleErr.code === '23503') {
+              const scrubbedEmail = `deleted_${Date.now()}_${String(target.id).slice(0, 8)}@deleted.local`;
+              const { error: scrubErr } = await supabase
+                .from('users')
+                .update({
+                  is_active: false,
+                  email: scrubbedEmail,
+                  password_hash: '!ACCOUNT_DELETED!',
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', target.id);
+              if (scrubErr) throw scrubErr;
+              removedIds.push(target.id);
+            } else {
+              throw singleErr;
+            }
+          }
+        }
+      } else {
+        removedIds = filterAllowed(localDb.users).map((u) => u.id);
       }
-      return deletedCount || validIds.length;
+
+      if (removedIds.length > 0) {
+        const removedSet = new Set(removedIds);
+        localDb.users = (localDb.users || []).filter((u) => !removedSet.has(u.id));
+        saveLocalDb();
+      }
+
+      return removedIds.length;
     }
   },
 

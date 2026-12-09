@@ -13,17 +13,18 @@ export const login = async (req, res, next) => {
       throw new AppError('Please provide both email and password.', 400, 'AUTH_MISSING_CREDENTIALS');
     }
 
-    const user = await db.users.findByEmail(email);
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const user = await db.users.findByEmail(cleanEmail);
     if (!user) {
       // Avoid revealing whether email exists
       throw new AppError('Invalid email or password.', 401, 'AUTH_INVALID_CREDENTIALS');
     }
 
-    if (user.is_active === false) {
-      throw new AppError('Account is disabled. Please contact administrator.', 403, 'AUTH_ACCOUNT_DISABLED');
+    if (user.is_active === false || String(user.email || '').startsWith('deleted_')) {
+      throw new AppError('Account is disabled or removed. Please contact administrator.', 403, 'AUTH_ACCOUNT_DISABLED');
     }
 
-    const isMatch = await bcrypt.compare(password, user.password_hash);
+    const isMatch = Boolean(user.password_hash) && await bcrypt.compare(password, user.password_hash);
     if (!isMatch) {
       throw new AppError('Invalid email or password.', 401, 'AUTH_INVALID_CREDENTIALS');
     }
@@ -121,23 +122,28 @@ export const listUsers = async (req, res, next) => {
 export const createUser = async (req, res, next) => {
   try {
     const { email, password, full_name, role_id, phone } = req.body;
+    const cleanEmail = String(email || '').trim().toLowerCase();
 
-    if (!email || !password || !full_name || !role_id) {
+    if (!cleanEmail || !password || !full_name || !role_id) {
       throw new AppError('Missing required fields: email, password, full_name, role_id', 400, 'VALIDATION_ERROR');
     }
 
-    const existing = await db.users.findByEmail(email);
+    if (role_id === 'developer' && req.user?.role_id !== 'developer') {
+      throw new AppError('Only developer accounts can create developer users.', 403, 'AUTH_FORBIDDEN');
+    }
+
+    const existing = await db.users.findByEmail(cleanEmail);
     if (existing) {
       throw new AppError('User with this email already exists.', 400, 'USER_ALREADY_EXISTS');
     }
 
     const password_hash = await bcrypt.hash(password, 10);
     const createdUser = await db.users.create({
-      email,
+      email: cleanEmail,
       password_hash,
-      full_name,
+      full_name: String(full_name).trim(),
       role_id,
-      phone: phone || '',
+      phone: phone ? String(phone).trim() : '',
       is_active: true,
     });
 
@@ -159,7 +165,7 @@ export const deleteUser = async (req, res, next) => {
     if (id === req.user.id) {
       throw new AppError('You cannot delete your own active account.', 400, 'CANNOT_DELETE_SELF');
     }
-    const deleted = await db.users.delete(id, req.user.id);
+    const deleted = await db.users.delete(id, req.user.id, req.user.role_id);
     if (!deleted) {
       throw new AppError('User not found.', 404, 'USER_NOT_FOUND');
     }
@@ -178,7 +184,14 @@ export const bulkDeleteUsers = async (req, res, next) => {
     if (!Array.isArray(ids) || ids.length === 0) {
       throw new AppError('No user IDs provided for bulk deletion.', 400, 'IDS_REQUIRED');
     }
-    const count = await db.users.bulkDelete(ids, req.user.id);
+    const nonSelfIds = ids.filter((id) => id && id !== req.user.id);
+    if (nonSelfIds.length === 0) {
+      throw new AppError('You cannot delete your own active account.', 400, 'CANNOT_DELETE_SELF');
+    }
+    const count = await db.users.bulkDelete(nonSelfIds, req.user.id, req.user.role_id);
+    if (count === 0) {
+      throw new AppError('No matching user accounts were removed.', 404, 'USER_NOT_FOUND');
+    }
     res.json({
       success: true,
       message: `Successfully removed ${count} user account(s).`,
