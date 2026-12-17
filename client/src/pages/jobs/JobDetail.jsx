@@ -51,6 +51,7 @@ import { SpatialWarrantyInput } from '../../components/common/SpatialWarrantyInp
 import { NextActionBanner } from '../../components/jobs/NextActionBanner';
 import { WarrantyClaimHistoryCard } from '../../components/jobs/WarrantyClaimHistoryCard';
 import { getAllWarrantyClaims } from '../../utils/warrantyUtils';
+import { DiagnosisForm } from '../../components/jobs/DiagnosisForm';
 import { JobTimeline } from '../../components/jobs/JobTimeline';
 import { QualityChecklist } from '../../components/jobs/QualityChecklist';
 import { JobSheetPrintable } from '../../components/print/JobSheetPrintable';
@@ -101,14 +102,16 @@ export const JobDetail = () => {
   const { user } = useSelector((state) => state.auth);
 
   const [job, setJob] = useState(null);
+  const [loadedJobRoute, setLoadedJobRoute] = useState(null);
   const [shop, setShop] = useState(null);
   const [availableParts, setAvailableParts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [checklistRevision, setChecklistRevision] = useState(0);
   const [activeTab, setActiveTab] = useState(queryTab || 'overview');
   const tabManuallySelectedRef = useRef(Boolean(queryTab));
 
   // Modals
-  const [isDiagnosisModalOpen, setIsDiagnosisModalOpen] = useState(false);
+  const [openDiagnosisDraft, setOpenDiagnosisDraft] = useState(null);
   const [isEstimateModalOpen, setIsEstimateModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isPickupModalOpen, setIsPickupModalOpen] = useState(false);
@@ -156,7 +159,7 @@ export const JobDetail = () => {
   });
 
   // Form states for modals
-  const [diagnosisForm, setDiagnosisForm] = useState({
+  const diagnosisFormRef = useRef({
     reported_issue: '',
     technician_findings: '',
     root_cause: '',
@@ -297,6 +300,11 @@ export const JobDetail = () => {
       if (!isLatest()) return;
       if (shopData) shopCacheRef.current = shopData;
       setJob(jobData);
+      // The API accepts both UUIDs and job numbers. Track the requested route,
+      // rather than comparing it with the canonical ID returned by the server.
+      setLoadedJobRoute(id);
+      // Reinitialize the editable checklist from the server after a full job refresh.
+      setChecklistRevision(revision => revision + 1);
       setShop(shopData);
       setAvailableParts(partsData);
 
@@ -310,19 +318,22 @@ export const JobDetail = () => {
 
       // Initialize forms if data exists
       if (jobData.diagnosis) {
-        setDiagnosisForm({
+        diagnosisFormRef.current = {
           reported_issue: jobData.diagnosis.reported_issue || jobData.customer_complaint,
           technician_findings: jobData.diagnosis.technician_findings || '',
           root_cause: jobData.diagnosis.root_cause || '',
           recommended_solution: jobData.diagnosis.recommended_solution || '',
           internal_technician_notes: jobData.diagnosis.internal_technician_notes || '',
-        });
+        };
       } else {
-        setDiagnosisForm((prev) => ({
-          ...prev,
+        diagnosisFormRef.current = {
+          ...diagnosisFormRef.current,
           reported_issue: jobData.customer_complaint,
-        }));
+        };
       }
+
+      const refreshedDraft = diagnosisFormRef.current;
+      setOpenDiagnosisDraft(current => current && refreshedDraft);
 
       if (jobData.estimate) {
         const loadedItems = (jobData.estimate.items || []).map((i) => ({
@@ -372,6 +383,7 @@ export const JobDetail = () => {
   useEffect(() => {
     tabManuallySelectedRef.current = Boolean(queryTab);
     fetchJobData();
+    return () => { beginJobRequest(); };
   }, [id, queryTab]);
 
   // Status transitions
@@ -381,14 +393,13 @@ export const JobDetail = () => {
       setJob((prev) => ({ ...prev, ...updated }));
       setActiveTab('diagnosis');
       toast.success('Diagnosis phase started.');
-      setIsDiagnosisModalOpen(true);
+      setOpenDiagnosisDraft(diagnosisFormRef.current);
     } catch (err) {
       toast.error(err.message);
     }
   };
 
-  const handleSaveDiagnosis = async (e) => {
-    e.preventDefault();
+  const handleSaveDiagnosis = async (diagnosisForm) => {
     try {
       setIsSaving(true);
       const payload = {
@@ -402,7 +413,7 @@ export const JobDetail = () => {
       const res = await jobService.saveDiagnosis(job.id, payload);
       setJob(res.job);
       toast.success('Diagnosis findings saved successfully.');
-      setIsDiagnosisModalOpen(false);
+      setOpenDiagnosisDraft(null);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -1086,7 +1097,7 @@ export const JobDetail = () => {
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
-  if (loading || !job) {
+  if (!job || loadedJobRoute !== id) {
     return <DetailSkeleton />;
   }
 
@@ -1096,7 +1107,9 @@ export const JobDetail = () => {
   const isPaymentDone = (Number(job.balance_due || 0) <= 0 && (Number(job.paid_amount || 0) > 0 || Number(job.total_amount || 0) > 0)) || isJobClosed;
 
   return (
-    <div className={`space-y-6 ${isPrintInvoiceOpen || isPrintJobSheetOpen ? 'print:hidden' : ''}`}>
+    <>
+    {loading && <div role="status" className="fixed bottom-4 right-4 z-[10000] rounded-xl bg-slate-900 px-4 py-2 text-sm text-white shadow-lg print:hidden">Updating job details...</div>}
+    <div aria-busy={loading} inert={loading} className={`space-y-6 ${isPrintInvoiceOpen || isPrintJobSheetOpen ? 'print:hidden' : ''}`}>
       {/* Top Bar Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-[1200px]:flex-col min-[1200px]:items-stretch">
         <div className="flex items-center gap-3">
@@ -1569,7 +1582,7 @@ export const JobDetail = () => {
               ['admin', 'developer', 'technician'].includes(user?.role_id) && (
                 <Button
                   size="sm"
-                  onClick={() => setIsDiagnosisModalOpen(true)}
+                  onClick={() => setOpenDiagnosisDraft(diagnosisFormRef.current)}
                   disabled={isJobClosed}
                   title={isJobClosed ? "This job is delivered and closed. Reopen job sheet to modify diagnosis." : ""}
                 >
@@ -2019,6 +2032,7 @@ export const JobDetail = () => {
             subtitle="Mandatory 16-point checklist verified before customer release"
           >
             <QualityChecklist
+              key={checklistRevision}
               tests={job.tests || []}
               onSave={handleSaveTests}
               readOnly={!['admin', 'developer', 'technician'].includes(user?.role_id) || isJobClosed}
@@ -2223,63 +2237,22 @@ export const JobDetail = () => {
         </div>
       )}
 
+      {/* Preserve the existing modal lifecycle while refreshed data is loading. */}
+      {!loading && <>
       {/* MODAL 1: Diagnosis Modal */}
       <Modal
-        isOpen={isDiagnosisModalOpen}
-        onClose={() => setIsDiagnosisModalOpen(false)}
+        isOpen={Boolean(openDiagnosisDraft)}
+        onClose={() => setOpenDiagnosisDraft(null)}
         title="Log Device Diagnosis Findings"
         subtitle="Record technician evaluation, root cause, and proposed repair solution"
       >
-        <form onSubmit={handleSaveDiagnosis} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-              Discovered Root Cause
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. Physical drop impact damaged display flex connector"
-              value={diagnosisForm.root_cause}
-              onChange={(e) => setDiagnosisForm({ ...diagnosisForm, root_cause: e.target.value })}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-              Recommended Solution *
-            </label>
-            <textarea
-              rows={2}
-              required
-              placeholder="e.g. Replace OLED display assembly and clean USB-C charging port board."
-              value={diagnosisForm.recommended_solution}
-              onChange={(e) => setDiagnosisForm({ ...diagnosisForm, recommended_solution: e.target.value })}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-              Internal Bench Notes (Hidden from customer)
-            </label>
-            <textarea
-              rows={2}
-              placeholder="Internal notes for lead technician..."
-              value={diagnosisForm.internal_technician_notes}
-              onChange={(e) => setDiagnosisForm({ ...diagnosisForm, internal_technician_notes: e.target.value })}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-            <Button variant="outline" size="sm" onClick={() => setIsDiagnosisModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" loading={isSaving}>
-              Save Diagnosis
-            </Button>
-          </div>
-        </form>
+        <DiagnosisForm
+          initialValues={openDiagnosisDraft}
+          onDraftChange={(draft) => { diagnosisFormRef.current = draft; }}
+          onSubmit={handleSaveDiagnosis}
+          onCancel={() => setOpenDiagnosisDraft(null)}
+          isSaving={isSaving}
+        />
       </Modal>
 
       {/* MODAL 2: Estimate Modal */}
@@ -3996,6 +3969,8 @@ export const JobDetail = () => {
           </div>
         </form>
       </Modal>
+      </>}
     </div>
+    </>
   );
 };

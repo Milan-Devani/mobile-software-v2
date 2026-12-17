@@ -95,11 +95,12 @@ export const getCustomerById = async (req, res, next) => {
       throw new AppError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
     }
 
-    // Fetch devices and repair jobs for this customer
-    const devices = await db.devices.listByCustomerId(id);
     // Stats are computed over ALL of the customer's jobs (previously capped at 100).
     // The jobs table itself is paginated by the client via GET /jobs?customerId=…
-    const { jobs } = await db.jobs.list({ customerId: id, limit: 100000 });
+    const [devices, { jobs }] = await Promise.all([
+      db.devices.listByCustomerId(id),
+      db.jobs.list({ customerId: id, limit: 100000 }),
+    ]);
 
     // Calculate customer statistics
     let totalRepairs = jobs.length;

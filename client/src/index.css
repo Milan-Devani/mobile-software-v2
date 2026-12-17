@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
 
 @tailwind base;
 @tailwind components;
@@ -250,7 +251,7 @@ input[type=number] {
     background-image: var(--spatial-bg-gradient);
     background-attachment: fixed;
     color: var(--spatial-text-body);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro", 'Inter', system-ui, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro", 'Inter Variable', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     min-height: 100vh;
@@ -1191,7 +1192,7 @@ textarea.focus\:ring-primary-500:focus {
   color: var(--spatial-text-title) !important;
   font-size: 1.25rem !important;
   font-weight: 700 !important;
-  font-family: 'Inter', system-ui, sans-serif !important;
+  font-family: 'Inter Variable', system-ui, sans-serif !important;
   margin-bottom: 0.5rem !important;
 }
 
@@ -1199,7 +1200,7 @@ textarea.focus\:ring-primary-500:focus {
   color: var(--spatial-text-body) !important;
   font-size: 0.875rem !important;
   line-height: 1.6 !important;
-  font-family: 'Inter', system-ui, sans-serif !important;
+  font-family: 'Inter Variable', system-ui, sans-serif !important;
   margin: 0.5rem 0 1.25rem 0 !important;
 }
 

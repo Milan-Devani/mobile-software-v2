@@ -1154,6 +1154,42 @@ export const db = {
       // groupBy keeps original order, exactly like Array.prototype.filter did.
       const customersById = indexFirstBy(localDb.customers, 'id');
       const devicesById = indexFirstBy(localDb.devices, 'id');
+
+      // Search needs only customer/device fields. Defer warranty calculation and
+      // response-object allocation until after pagination for ordinary sort keys.
+      if (search) {
+        const q = search.toLowerCase();
+        jobs = jobs.filter(j => {
+          const customer = customersById.get(j.customer_id) || {};
+          const device = devicesById.get(j.device_id) || {};
+          return (
+            (j.job_number && j.job_number.toLowerCase().includes(q)) ||
+            (customer.full_name && customer.full_name.toLowerCase().includes(q)) ||
+            (customer.phone && customer.phone.includes(q)) ||
+            (customer.whatsapp_number && customer.whatsapp_number.includes(q)) ||
+            (customer.alternate_phone && customer.alternate_phone.includes(q)) ||
+            (customer.alternate_whatsapp && customer.alternate_whatsapp.includes(q)) ||
+            (device.model && device.model.toLowerCase().includes(q)) ||
+            (device.imei && device.imei.toLowerCase().includes(q)) ||
+            (j.customer_complaint && j.customer_complaint.toLowerCase().includes(q))
+          );
+        });
+      }
+      const compareJobs = (a, b) => {
+        let valA = a[sortBy];
+        let valB = b[sortBy];
+        if (sortBy === 'created_at') {
+          valA = new Date(valA).getTime();
+          valB = new Date(valB).getTime();
+        }
+        if (sortDir === 'asc') return valA > valB ? 1 : -1;
+        return valA < valB ? 1 : -1;
+      };
+      const total = jobs.length;
+      // These fields are calculated below, so preserve their existing sort semantics.
+      const needsHydratedSort = ['warranty_days', 'customer', 'device', 'technician'].includes(sortBy);
+      if (!needsHydratedSort) jobs = jobs.sort(compareJobs).slice(offset, offset + limit);
+
       const usersById = indexFirstBy(localDb.users, 'id');
       const estimateByJobId = indexFirstBy(localDb.repair_estimates, 'job_id');
       const itemsByEstimateId = groupBy(localDb.repair_estimate_items, 'estimate_id');
@@ -1223,35 +1259,8 @@ export const db = {
         };
       });
 
-      if (search) {
-        const q = search.toLowerCase();
-        populated = populated.filter(j =>
-          (j.job_number && j.job_number.toLowerCase().includes(q)) ||
-          (j.customer?.full_name && j.customer.full_name.toLowerCase().includes(q)) ||
-          (j.customer?.phone && j.customer.phone.includes(q)) ||
-          (j.customer?.whatsapp_number && j.customer.whatsapp_number.includes(q)) ||
-          (j.customer?.alternate_phone && j.customer.alternate_phone.includes(q)) ||
-          (j.customer?.alternate_whatsapp && j.customer.alternate_whatsapp.includes(q)) ||
-          (j.device?.model && j.device.model.toLowerCase().includes(q)) ||
-          (j.device?.imei && j.device.imei.toLowerCase().includes(q)) ||
-          (j.customer_complaint && j.customer_complaint.toLowerCase().includes(q))
-        );
-      }
-
-      // Sorting
-      populated.sort((a, b) => {
-        let valA = a[sortBy];
-        let valB = b[sortBy];
-        if (sortBy === 'created_at') {
-          valA = new Date(valA).getTime();
-          valB = new Date(valB).getTime();
-        }
-        if (sortDir === 'asc') return valA > valB ? 1 : -1;
-        return valA < valB ? 1 : -1;
-      });
-
-      const total = populated.length;
-      return { jobs: populated.slice(offset, offset + limit), total };
+      if (needsHydratedSort) populated = populated.sort(compareJobs).slice(offset, offset + limit);
+      return { jobs: populated, total };
     },
 
     findById: async (id) => {
@@ -2372,13 +2381,16 @@ export const db = {
         }
       }
 
+      const jobsById = indexFirstBy(localDb.repair_jobs, 'id');
+      const customersById = indexFirstBy(localDb.customers, 'id');
+      const devicesById = indexFirstBy(localDb.devices, 'id');
       let populated = payments.map(p => {
         if (p.source === 'SALE') {
           return { ...p, source: 'SALE' };
         }
-        const job = (localDb.repair_jobs || []).find(j => j.id === p.job_id) || {};
-        const customer = (localDb.customers || []).find(c => c.id === (p.customer_id || job.customer_id)) || {};
-        const device = (localDb.devices || []).find(d => d.id === job.device_id) || {};
+        const job = jobsById.get(p.job_id) || {};
+        const customer = customersById.get(p.customer_id || job.customer_id) || {};
+        const device = devicesById.get(job.device_id) || {};
         return {
           ...p,
           source: 'REPAIR',
@@ -2406,10 +2418,14 @@ export const db = {
 
       populated.sort((a, b) => new Date(b.paid_at || b.created_at) - new Date(a.paid_at || a.created_at));
       const total = populated.length;
-      const totalAmount = populated.reduce((acc, p) => acc + Number(p.amount || 0), 0);
-      const cashTotal = populated.filter(p => p.payment_method === 'CASH').reduce((acc, p) => acc + Number(p.amount || 0), 0);
-      const cardTotal = populated.filter(p => p.payment_method === 'CARD').reduce((acc, p) => acc + Number(p.amount || 0), 0);
-      const upiTotal = populated.filter(p => p.payment_method === 'UPI').reduce((acc, p) => acc + Number(p.amount || 0), 0);
+      let totalAmount = 0, cashTotal = 0, cardTotal = 0, upiTotal = 0;
+      for (const payment of populated) {
+        const amount = Number(payment.amount || 0);
+        totalAmount += amount;
+        if (payment.payment_method === 'CASH') cashTotal += amount;
+        if (payment.payment_method === 'CARD') cardTotal += amount;
+        if (payment.payment_method === 'UPI') upiTotal += amount;
+      }
       const sliced = limit ? populated.slice(offset, offset + limit) : populated;
       return { payments: sliced, total, stats: { totalAmount, cashTotal, cardTotal, upiTotal } };
     },

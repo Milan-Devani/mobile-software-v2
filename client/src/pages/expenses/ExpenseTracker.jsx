@@ -100,49 +100,52 @@ export const ExpenseTracker = () => {
 
   const beginRequest = useLatestRequest();
 
-  const fetchEntries = useCallback(async () => {
+  const query = useMemo(() => ({
+    search: debouncedSearch,
+    entryType: entryTypeFilter,
+    sourceType: sourceFilter,
+    category: categoryFilter,
+    paymentMode: paymentModeFilter,
+    startDate,
+    endDate,
+    page,
+    limit: pageSize,
+  }), [debouncedSearch, entryTypeFilter, sourceFilter, categoryFilter, paymentModeFilter, startDate, endDate, page, pageSize]);
+
+  const [loadedQuery, setLoadedQuery] = useState(null);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const refreshEntries = useCallback(() => setReloadCount(count => count + 1), []);
+
+  useEffect(() => {
     const isLatest = beginRequest();
-    try {
-      setLoading(true);
-      const res = await expenseService.getEntries({
-        search: debouncedSearch,
-        entryType: entryTypeFilter,
-        sourceType: sourceFilter,
-        category: categoryFilter,
-        paymentMode: paymentModeFilter,
-        startDate,
-        endDate,
-        page,
-        limit: pageSize,
-      });
+    setLoading(true);
+    setLoadError('');
+    expenseService.getEntries(query).then(res => {
       if (!isLatest()) return;
+      const count = res?.total || 0;
+      const lastPage = Math.max(1, Math.ceil(count / query.limit));
+      if (query.page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
       setEntries(res?.entries || []);
-      setTotal(res?.total || 0);
+      setTotal(count);
       if (Array.isArray(res?.categories)) setCategories(res.categories);
       if (res?.suggestions) setSuggestions(res.suggestions);
       if (res?.stats) setStats(res.stats);
       if (res?.filtered_summary) setFilteredSummary(res.filtered_summary);
-    } catch (err) {
-      if (isLatest()) toast.error(err.message || 'Failed to load expense & cash entries.');
-    } finally {
+      setLoadedQuery(query);
+    }).catch(err => {
+      if (!isLatest()) return;
+      const message = err.message || 'Failed to load expense & cash entries.';
+      setLoadError(message);
+      toast.error(message);
+    }).finally(() => {
       if (isLatest()) setLoading(false);
-    }
-  }, [
-    debouncedSearch,
-    entryTypeFilter,
-    sourceFilter,
-    categoryFilter,
-    paymentModeFilter,
-    startDate,
-    endDate,
-    page,
-    pageSize,
-    beginRequest,
-  ]);
-
-  useEffect(() => {
-    fetchEntries();
-  }, [fetchEntries]);
+    });
+    return () => { beginRequest(); };
+  }, [query, reloadCount, beginRequest]);
 
   const categoryOptions = useMemo(() => {
     return [
@@ -214,7 +217,7 @@ export const ExpenseTracker = () => {
       await expenseService.deleteEntry(entry.id);
       toast.success('Entry deleted.');
       setSelectedIds((prev) => prev.filter((id) => id !== entry.id));
-      fetchEntries();
+      refreshEntries();
     } catch (err) {
       toast.error(err.message || 'Failed to delete entry.');
     }
@@ -240,7 +243,7 @@ export const ExpenseTracker = () => {
       const res = await expenseService.bulkDeleteEntries(selectedIds);
       toast.success(res?.message || `${selectedIds.length} entry(s) deleted.`);
       setSelectedIds([]);
-      fetchEntries();
+      refreshEntries();
     } catch (err) {
       toast.error(err.message || 'Failed to delete selected entries.');
     } finally {
@@ -368,7 +371,7 @@ export const ExpenseTracker = () => {
               variant="secondary"
               size="sm"
               icon={RefreshCw}
-              onClick={fetchEntries}
+              onClick={refreshEntries}
               loading={loading}
               title="Refresh"
             >
@@ -567,6 +570,8 @@ export const ExpenseTracker = () => {
             ))}
           </div>
 
+          {loadError && <p role="alert" className="p-3 text-sm">{loadError} Use Refresh to try again.</p>}
+          <div aria-busy={loading} inert={loading || Boolean(loadError)}>
           {canDelete && (
             <BulkActionBar
               selectedCount={selectedIds.length}
@@ -580,8 +585,8 @@ export const ExpenseTracker = () => {
             />
           )}
 
-          {loading ? (
-            <TableSkeleton rows={6} cols={8} />
+          {loadedQuery !== query ? (
+            loadError ? null : <TableSkeleton rows={6} columns={8} />
           ) : entries.length === 0 ? (
             <EmptyState
               icon={Wallet}
@@ -917,6 +922,7 @@ export const ExpenseTracker = () => {
               )}
             </>
           )}
+          </div>
         </Card>
 
         {/* Give / Got Money Modal */}
@@ -926,7 +932,7 @@ export const ExpenseTracker = () => {
           defaultType={modalDefaultType}
           editEntry={editingEntry}
           suggestions={suggestions}
-          onSaved={fetchEntries}
+          onSaved={refreshEntries}
         />
       </div>
 

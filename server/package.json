@@ -8,6 +8,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test:gbp": "node src/scripts/testGoogleBusinessAutoReply.js",
+    "test:offline": "node --experimental-test-module-mocks --test tests/*.test.js",
+    "benchmark:lists": "node --experimental-test-module-mocks tests/benchmark-lists.js",
     "postinstall": "npx @puppeteer/browsers install chrome-headless-shell@stable --path ./chrome || npx @puppeteer/browsers install chrome@stable --path ./chrome || true"
   },
   "dependencies": {
@@ -16,6 +18,7 @@
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "axios": "^1.8.1",
     "bcryptjs": "^3.0.2",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

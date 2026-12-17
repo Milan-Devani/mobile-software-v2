@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -405,11 +405,10 @@ export const PartsList = () => {
     }
   };
 
-  const filteredCategories = categoryDetails.filter((c) =>
-    (c.name || "").toLowerCase().includes(categorySearch.toLowerCase().trim()),
-  );
-
-  const paginatedCategories = filteredCategories;
+  const filteredCategories = useMemo(() => {
+    const searchTerm = categorySearch.toLowerCase().trim();
+    return categoryDetails.filter(category => (category.name || "").toLowerCase().includes(searchTerm));
+  }, [categoryDetails, categorySearch]);
 
   const toggleSelectAllCategories = () => {
     const pageNames = filteredCategories.map((c) => c.name);
@@ -1108,13 +1107,10 @@ export const PartsList = () => {
                 {/* Categories Cards View */}
                 {categoryViewMode === "cards" && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-                    {paginatedCategories.map((cat) => {
-                      const detail = categoryDetails.find(
-                        (d) => d.name === cat.name,
-                      );
-                      const count = detail?.count ?? cat.count ?? 0;
-                      const totalStock = detail?.total_stock ?? 0;
-                      const isCustom = detail?.is_custom ?? false;
+                    {filteredCategories.map((cat) => {
+                      const count = cat.count ?? 0;
+                      const totalStock = cat.total_stock ?? 0;
+                      const isCustom = cat.is_custom ?? false;
                       return (
                         <div
                           key={cat.name}
@@ -1516,7 +1512,7 @@ export const PartsList = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--spatial-border)]">
-                        {paginatedCategories.map((cat) => {
+                        {filteredCategories.map((cat) => {
                           const isSelected = selectedCategoryNames.includes(
                             cat.name,
                           );

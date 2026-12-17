@@ -4,8 +4,10 @@ import { AppError } from '../middleware/errorHandler.js';
 
 export const getSettings = async (req, res, next) => {
   try {
-    const shop = await db.shops.getProfile();
-    const notificationConfig = await db.settings.get('notification_config');
+    const [shop, notificationConfig] = await Promise.all([
+      db.shops.getProfile(),
+      db.settings.get('notification_config'),
+    ]);
 
     // Never expose plain text API keys or passwords
     const sanitizedNotifications = {

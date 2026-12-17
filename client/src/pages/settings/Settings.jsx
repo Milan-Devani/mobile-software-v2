@@ -47,14 +47,16 @@ import { WhatsAppQrModal } from '../../components/common/WhatsAppQrModal';
 import { SpatialPagination } from '../../components/common/SpatialPagination';
 import { SpatialSelect } from '../../components/common/SpatialSelect';
 import { BulkActionBar } from '../../components/common/BulkActionBar';
-import { BackupManagementTab } from '../../components/settings/BackupManagementTab';
-import { GoogleBusinessProfileTab } from '../../components/settings/GoogleBusinessProfileTab';
 import {
   useTheme,
   SPATIAL_STYLES,
   THEME_MODES,
   ANIMATION_PREFERENCES,
 } from '../../context/ThemeContext';
+
+const GoogleBusinessProfileTab = React.lazy(() => import('../../components/settings/GoogleBusinessProfileTab').then(module => ({ default: module.GoogleBusinessProfileTab })));
+
+const BackupManagementTab = React.lazy(() => import('../../components/settings/BackupManagementTab').then(module => ({ default: module.BackupManagementTab })));
 
 // Toggle to control Database Backups section visibility in Settings
 const SHOW_BACKUP_SECTION = true;
@@ -291,7 +293,6 @@ export const Settings = () => {
       setShop(settingsData.shop || {});
       setNotifications(settingsData.notifications || {});
       if (refreshUsers) fetchUsersRef.current?.();
-      fetchWaStatus();
     } catch {
       toast.error('Failed to load settings');
     } finally {
@@ -336,6 +337,10 @@ export const Settings = () => {
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  useEffect(() => {
+    if (activeTab === 'notifications') fetchWaStatus();
+  }, [activeTab]);
 
   // New search text → back to page 1
   useEffect(() => {
@@ -1146,6 +1151,8 @@ export const Settings = () => {
                       {shop.logo_url_dark ? (
                         <img
                           src={shop.logo_url_dark}
+                          loading="lazy"
+                          decoding="async"
                           alt="Dark Theme Logo"
                           className="w-full h-full object-contain p-1"
                           onError={(e) => { e.target.style.display = 'none'; }}
@@ -1232,6 +1239,8 @@ export const Settings = () => {
                       ) : instagramQrPreview ? (
                         <img
                           src={instagramQrPreview}
+                          loading="lazy"
+                          decoding="async"
                           alt="Instagram QR"
                           className="w-full h-full object-contain p-1"
                           onError={() => setInstagramQrPreview('')}
@@ -1797,7 +1806,9 @@ export const Settings = () => {
       {/* ==================================================================== */}
       {isAdminLike && activeTab === 'google-reviews' && (
         <div key="google-reviews" className="spatial-tab-pane">
-          <GoogleBusinessProfileTab />
+          <React.Suspense fallback={<p role="status">Loading settings...</p>}>
+            <GoogleBusinessProfileTab />
+          </React.Suspense>
         </div>
       )}
 
@@ -1806,7 +1817,9 @@ export const Settings = () => {
       {/* ==================================================================== */}
       {SHOW_BACKUP_SECTION && activeTab === 'backups' && isDeveloper && (
         <div key="backups" className="spatial-tab-pane">
-          <BackupManagementTab />
+          <React.Suspense fallback={<p role="status">Loading settings...</p>}>
+            <BackupManagementTab />
+          </React.Suspense>
         </div>
       )}
 

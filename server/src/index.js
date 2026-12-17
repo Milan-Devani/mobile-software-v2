@@ -19,6 +19,7 @@ import { initDb } from './db/db.js';
 import { hydrateDriveTokensFromDb } from './services/driveTokenStore.js';
 import { errorHandler, AppError } from './middleware/errorHandler.js';
 import { apiRateLimiter } from './middleware/rateLimiter.js';
+import { responseCompression } from './middleware/responseCompression.js';
 
 import authRoutes from './routes/authRoutes.js';
 import customerRoutes from './routes/customerRoutes.js';
@@ -45,6 +46,7 @@ const __dirname = path.dirname(__filename);
 const UPLOADS_DIR = path.resolve(__dirname, '../uploads');
 
 const app = express();
+app.use(responseCompression);
 
 // Security Headers
 app.use(helmet({

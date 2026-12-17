@@ -40,8 +40,8 @@ export default {
         }
       },
       fontFamily: {
-        sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"SF Pro Display"', '"SF Pro"', 'Inter', 'system-ui', 'sans-serif'],
-        mono: ['"SF Mono"', '"JetBrains Mono"', 'Menlo', 'Consolas', 'monospace'],
+        sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"SF Pro Display"', '"SF Pro"', 'Inter Variable', 'system-ui', 'sans-serif'],
+        mono: ['"SF Mono"', '"JetBrains Mono Variable"', 'Menlo', 'Consolas', 'monospace'],
       }
     },
   },

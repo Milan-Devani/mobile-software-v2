@@ -16,6 +16,7 @@ import {
   ChevronsRight,
   Wallet,
 } from 'lucide-react';
+import { preloadSidebarPage } from '../../routes/sidebarPageLoaders';
 import { logout } from '../../store/authSlice';
 import { setShopProfile } from '../../store/settingsSlice';
 import { settingsService } from '../../services/settingsService';
@@ -151,6 +152,8 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onToggleCollapse }
               <NavLink
                 key={item.path}
                 to={item.path}
+                onMouseEnter={() => preloadSidebarPage(item.path)}
+                onFocus={() => preloadSidebarPage(item.path)}
                 onClick={onClose}
                 title={collapsed ? item.label : undefined}
                 className={({ isActive }) =>

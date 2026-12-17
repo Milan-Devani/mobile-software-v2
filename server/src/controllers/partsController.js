@@ -169,8 +169,10 @@ export const bulkDeleteParts = async (req, res, next) => {
 export const getCategories = async (req, res, next) => {
   try {
     const { limit, offset = 0, search = '' } = req.query;
-    const categories = await db.parts.getCategories();
-    const partsRes = await db.parts.list({ limit: 0 });
+    const [categories, partsRes] = await Promise.all([
+      db.parts.getCategories(),
+      db.parts.list({ limit: 0 }),
+    ]);
     const allParts = partsRes.parts || [];
 
     const standardSet = new Set([
@@ -189,14 +191,20 @@ export const getCategories = async (req, res, next) => {
       'Tools & Consumables'
     ]);
 
+    const totalsByCategory = new Map();
+    for (const part of allParts) {
+      const key = (part.category || '').toLowerCase();
+      const totals = totalsByCategory.get(key) || { count: 0, stock: 0 };
+      totals.count += 1;
+      totals.stock += Number(part.stock_quantity ?? part.quantity) || 0;
+      totalsByCategory.set(key, totals);
+    }
     let details = categories.map((cat) => {
-      const matchingParts = allParts.filter((p) => (p.category || '').toLowerCase() === cat.toLowerCase());
-      const count = matchingParts.length;
-      const totalStock = matchingParts.reduce((acc, p) => acc + (Number(p.stock_quantity ?? p.quantity) || 0), 0);
+      const totals = totalsByCategory.get(cat.toLowerCase());
       return {
         name: cat,
-        count,
-        total_stock: totalStock,
+        count: totals?.count || 0,
+        total_stock: totals?.stock ?? 0,
         is_custom: !standardSet.has(cat),
       };
     });

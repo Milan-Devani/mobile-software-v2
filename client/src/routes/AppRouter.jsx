@@ -1,71 +1,43 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { useSelector } from 'react-redux';
+import { sidebarPageLoaders } from './sidebarPageLoaders';
 
 // Layout & Guards (eager: needed for every authenticated screen)
 import { AppLayout } from '../components/layout/AppLayout';
 import { ProtectedRoute } from '../components/layout/ProtectedRoute';
 
-// Route-level code splitting. Pages use named exports, so map each one to the
-// default export React.lazy expects. Every loader is kept so all page chunks can
-// be preloaded once the app is idle, keeping in-app navigation instant.
-const pageLoaders = [];
-const lazyPage = (loader, exportName) => {
-  const load = () => loader().then((m) => ({ default: m[exportName] }));
-  pageLoaders.push(load);
-  return lazy(load);
-};
+// Each route loads its page on demand. Sidebar links also preload on hover or focus.
+const lazyPage = (loader, exportName) =>
+  lazy(() => loader().then(module => ({ default: module[exportName] })));
 
 const Login = lazyPage(() => import('../pages/auth/Login'), 'Login');
-const Dashboard = lazyPage(() => import('../pages/dashboard/Dashboard'), 'Dashboard');
-const CustomerList = lazyPage(() => import('../pages/customers/CustomerList'), 'CustomerList');
+const Dashboard = lazyPage(sidebarPageLoaders['/dashboard'], 'Dashboard');
+const CustomerList = lazyPage(sidebarPageLoaders['/customers'], 'CustomerList');
 const CustomerDetail = lazyPage(() => import('../pages/customers/CustomerDetail'), 'CustomerDetail');
-const JobList = lazyPage(() => import('../pages/jobs/JobList'), 'JobList');
+const JobList = lazyPage(sidebarPageLoaders['/jobs'], 'JobList');
 const JobCreate = lazyPage(() => import('../pages/jobs/JobCreate'), 'JobCreate');
 const JobDetail = lazyPage(() => import('../pages/jobs/JobDetail'), 'JobDetail');
 const CustomerApprovalPage = lazyPage(() => import('../pages/public/CustomerApprovalPage'), 'CustomerApprovalPage');
 const CustomerReviewPage = lazyPage(() => import('../pages/public/CustomerReviewPage'), 'CustomerReviewPage');
-const GoogleReviewsManagement = lazyPage(() => import('../pages/reviews/GoogleReviewsManagement'), 'GoogleReviewsManagement');
-const PartsList = lazyPage(() => import('../pages/parts/PartsList'), 'PartsList');
+const GoogleReviewsManagement = lazyPage(sidebarPageLoaders['/reviews'], 'GoogleReviewsManagement');
+const PartsList = lazyPage(sidebarPageLoaders['/parts'], 'PartsList');
 // Payment Ledger & Receipts section removed — use Expense & Cash Tracker (/expenses)
-const ExpenseTracker = lazyPage(() => import('../pages/expenses/ExpenseTracker'), 'ExpenseTracker');
-const NotificationLogs = lazyPage(() => import('../pages/notifications/NotificationLogs'), 'NotificationLogs');
-const Settings = lazyPage(() => import('../pages/settings/Settings'), 'Settings');
-const SalesList = lazyPage(() => import('../pages/sales/SalesList'), 'SalesList');
+const ExpenseTracker = lazyPage(sidebarPageLoaders['/expenses'], 'ExpenseTracker');
+const NotificationLogs = lazyPage(sidebarPageLoaders['/notifications'], 'NotificationLogs');
+const Settings = lazyPage(sidebarPageLoaders['/settings'], 'Settings');
+const SalesList = lazyPage(sidebarPageLoaders['/sales'], 'SalesList');
 const SalesInvoiceCreate = lazyPage(() => import('../pages/sales/SalesInvoiceCreate'), 'SalesInvoiceCreate');
-const RecycleBin = lazyPage(() => import('../pages/recycle/RecycleBin'), 'RecycleBin');
+const RecycleBin = lazyPage(sidebarPageLoaders['/recycle-bin'], 'RecycleBin');
 // Vendor Management module temporarily hidden. To re-enable, restore the routes below and add e.g.:
 // const VendorDashboard = lazyPage(() => import('../pages/vendors/VendorDashboard'), 'VendorDashboard');
 // (VendorList, VendorDetail, VendorSendMobiles, VendorReceiveMobiles, VendorTransactionsList,
 //  VendorPendingRepairs, VendorLedger, VendorReports follow the same pattern.)
-
-const preloadAllPages = () => {
-  pageLoaders.forEach((load) => load().catch(() => {}));
-};
-
-// Preload the remaining page chunks in the background once a user is signed in, so
-// switching screens never waits on the network. Signed-out visitors (customers opening a
-// public approval/review link on their phone) don't download the staff app.
-const usePreloadPages = () => {
-  const isSignedIn = useSelector((state) => Boolean(state.auth?.token));
-  useEffect(() => {
-    if (!isSignedIn || typeof window === 'undefined') return undefined;
-    if ('requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(preloadAllPages, { timeout: 3000 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(preloadAllPages, 1500);
-    return () => window.clearTimeout(id);
-  }, [isSignedIn]);
-};
 
 // The layout's TopLoadingBar already signals navigation, so the fallback renders nothing
 // (same as the brief blank before a page's own data-loading state appears).
 const page = (element) => <Suspense fallback={null}>{element}</Suspense>;
 
 export const AppRouter = () => {
-  usePreloadPages();
-
   return (
     <Routes>
       {/* 1. Public Authentication Route */}

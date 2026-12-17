@@ -1,0 +1,352 @@
+{
+  "jobs": [
+    {
+      "query": {},
+      "sha256": "a93bc4046dbd736cbbc27ab803e62a12c3ed82d563b92c51f11d6af42789bf4c"
+    },
+    {
+      "query": {
+        "limit": 2,
+        "offset": 2
+      },
+      "sha256": "d7b45d2a020272abcf52f31a1cef0ec01effbe8f0c54babd012577e2fad88d79"
+    },
+    {
+      "query": {
+        "limit": 0
+      },
+      "sha256": "a4dd0febe0b659762c802d4024923bc25a03d31857de13c4436117634ab60f93"
+    },
+    {
+      "query": {
+        "offset": 100
+      },
+      "sha256": "a4dd0febe0b659762c802d4024923bc25a03d31857de13c4436117634ab60f93"
+    },
+    {
+      "query": {
+        "status": "DELIVERED"
+      },
+      "sha256": "8d05c5b746d4c169ee1a2cbfd920c968aee79967fc09631001ed0dd019be5654"
+    },
+    {
+      "query": {
+        "customerId": "c2"
+      },
+      "sha256": "ce3ba243677bfd107b3e9c973100db15bac2debbd0359640e2e45b45dadd67bf"
+    },
+    {
+      "query": {
+        "technicianId": "tech"
+      },
+      "sha256": "3dbf52321f8ec419d3e516ef1ea7582cdd3fecabcf582d05f1458004f8d53b59"
+    },
+    {
+      "query": {
+        "startDate": "2026-11-02",
+        "endDate": "2026-11-02"
+      },
+      "sha256": "225519c1bff4c3c19196f02ebf853dcafc432c4fe778de05c8bbd0d76e3cdf75"
+    },
+    {
+      "query": {
+        "startDate": "invalid",
+        "endDate": "invalid"
+      },
+      "sha256": "a93bc4046dbd736cbbc27ab803e62a12c3ed82d563b92c51f11d6af42789bf4c"
+    },
+    {
+      "query": {
+        "search": "customer 1",
+        "limit": 2
+      },
+      "sha256": "f24cf5cb15841080c3b003d0909ee97fcc77af8bd9e976581cfc81c0ed5e53f5"
+    },
+    {
+      "query": {
+        "search": "5550002",
+        "limit": 2
+      },
+      "sha256": "ce3ba243677bfd107b3e9c973100db15bac2debbd0359640e2e45b45dadd67bf"
+    },
+    {
+      "query": {
+        "search": "5551113",
+        "limit": 2
+      },
+      "sha256": "e332a776091c2ff95a4ef77469785c39a290870e82ed0bb1f899ccdcfd615e81"
+    },
+    {
+      "query": {
+        "search": "5552224",
+        "limit": 2
+      },
+      "sha256": "daaa02b36d9cce0172ca7501be2ef1d88dee1c5d581b5d7a81e6dd153af4b7de"
+    },
+    {
+      "query": {
+        "search": "5553335",
+        "limit": 2
+      },
+      "sha256": "3bc11afae0fbbce13e1dd77f3a3b7ebaf688151a8c8a004b4b634f5888545631"
+    },
+    {
+      "query": {
+        "search": "model 6",
+        "limit": 2
+      },
+      "sha256": "69ad71982fd3e4319304dc1a3b21b2790fac5c05055bda4cf94fccbb0b0a5b18"
+    },
+    {
+      "query": {
+        "search": "imei7",
+        "limit": 2
+      },
+      "sha256": "b0507d3ee853947e965809b3d3cd097b6c5eaf3b546fd5c223a76277f138fcf1"
+    },
+    {
+      "query": {
+        "search": "screen 0",
+        "limit": 2
+      },
+      "sha256": "7010dd441a79edd1094a7bf06b66a70c704d11f1ddd5093fbcf6f504dad79b0f"
+    },
+    {
+      "query": {
+        "search": "absent",
+        "limit": 2
+      },
+      "sha256": "9fc1e8b6f0c9f3184a94b588c2bcaed08786752bd27b27daf8173121710bc764"
+    },
+    {
+      "query": {
+        "sortBy": "created_at",
+        "sortDir": "asc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "9a15a60a77efe5cc60d1dd37f713c8c1723ef7e82e6ac2e9f3278bd391a4376b"
+    },
+    {
+      "query": {
+        "sortBy": "created_at",
+        "sortDir": "desc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "cc9d356c252b3247a822afb65e54ecd2f6a6e80182ccf8fc124fe5f170e18c3d"
+    },
+    {
+      "query": {
+        "sortBy": "job_number",
+        "sortDir": "asc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "9a15a60a77efe5cc60d1dd37f713c8c1723ef7e82e6ac2e9f3278bd391a4376b"
+    },
+    {
+      "query": {
+        "sortBy": "job_number",
+        "sortDir": "desc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "cc9d356c252b3247a822afb65e54ecd2f6a6e80182ccf8fc124fe5f170e18c3d"
+    },
+    {
+      "query": {
+        "sortBy": "status",
+        "sortDir": "asc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "5f8259622a43cd7c1634b46fd8820dd913dc615098bd07444bb6ae7c2bc294cb"
+    },
+    {
+      "query": {
+        "sortBy": "status",
+        "sortDir": "desc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "e59a226d09bc1ece83e0186df7a3f040f65fd0e337977bcc48589ee9c97ce0a7"
+    },
+    {
+      "query": {
+        "sortBy": "paid_amount",
+        "sortDir": "asc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "b0ac002b62e0400f122fb8f6385d7d0f06c80278e70ebaad31501a8e59ef2b1d"
+    },
+    {
+      "query": {
+        "sortBy": "paid_amount",
+        "sortDir": "desc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "cc9d356c252b3247a822afb65e54ecd2f6a6e80182ccf8fc124fe5f170e18c3d"
+    },
+    {
+      "query": {
+        "sortBy": "warranty_days",
+        "sortDir": "asc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "4970d769e7e0182623dfb41e1e6e276104cac00bc52603e102a305587f15e004"
+    },
+    {
+      "query": {
+        "sortBy": "warranty_days",
+        "sortDir": "desc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "8b23646825c51a80aef7a147a1c095b62091635aa742f884fc25c2c07c43dac7"
+    },
+    {
+      "query": {
+        "sortBy": "customer",
+        "sortDir": "asc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "cc9d356c252b3247a822afb65e54ecd2f6a6e80182ccf8fc124fe5f170e18c3d"
+    },
+    {
+      "query": {
+        "sortBy": "customer",
+        "sortDir": "desc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "cc9d356c252b3247a822afb65e54ecd2f6a6e80182ccf8fc124fe5f170e18c3d"
+    },
+    {
+      "query": {
+        "sortBy": "missing",
+        "sortDir": "asc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "cc9d356c252b3247a822afb65e54ecd2f6a6e80182ccf8fc124fe5f170e18c3d"
+    },
+    {
+      "query": {
+        "sortBy": "missing",
+        "sortDir": "desc",
+        "limit": 3,
+        "offset": 1
+      },
+      "sha256": "cc9d356c252b3247a822afb65e54ecd2f6a6e80182ccf8fc124fe5f170e18c3d"
+    }
+  ],
+  "payments": [
+    {
+      "query": {},
+      "sha256": "95c7f70a39930fb0c20e1e59c584007f4ceffed89fa59a5f9525d4881af9f070"
+    },
+    {
+      "query": {
+        "limit": 2,
+        "offset": 2
+      },
+      "sha256": "4b8c86dff98227e8f1d8ff4efbd370ba357a54c16ecd1d0850d6f680b7ba0f7d"
+    },
+    {
+      "query": {
+        "limit": 0
+      },
+      "sha256": "95c7f70a39930fb0c20e1e59c584007f4ceffed89fa59a5f9525d4881af9f070"
+    },
+    {
+      "query": {
+        "offset": 100
+      },
+      "sha256": "196a86c116773870f598b005fd7221ddd1697ebbe2ee15f5f4e8247e2328340f"
+    },
+    {
+      "query": {
+        "startDate": "2026-11-02",
+        "endDate": "2026-11-02"
+      },
+      "sha256": "0239bc7be708083236d50a07874654d071740d219632b89f63dc16195c86dd4e"
+    },
+    {
+      "query": {
+        "method": "CASH"
+      },
+      "sha256": "7d5c71746855868495b41638a201927e5a7513eda344f121b3017fdd9cc9ae98"
+    },
+    {
+      "query": {
+        "method": "CARD"
+      },
+      "sha256": "eea7fea2aff8faef94c1cd0b8538dc8120239c2647e326470ef4dd263933e10b"
+    },
+    {
+      "query": {
+        "method": "UPI"
+      },
+      "sha256": "74a8ba074031e2deaa4a0ddb515bb2bfef85baf2fa00387283c7478e2976c4d3"
+    },
+    {
+      "query": {
+        "method": "BANK_TRANSFER"
+      },
+      "sha256": "444de02d61e5ac4ac211ef4217a5b5c8a9c51d2463e0102958de47b13a75141e"
+    },
+    {
+      "query": {
+        "search": "pay-1"
+      },
+      "sha256": "b504e6b144c961c0e310920dca7e1106a417b0d6d4c93206f486d25980401570"
+    },
+    {
+      "query": {
+        "search": "job-2"
+      },
+      "sha256": "f4da2f04f58317429006e24a5370c681754c5aa45404eb015120bcf3cd9d257a"
+    },
+    {
+      "query": {
+        "search": "customer 3"
+      },
+      "sha256": "259a080377b1bcb20614a79d7ef02ac1ac9088fafa788ba2db32f1307b0b4b2c"
+    },
+    {
+      "query": {
+        "search": "model 4"
+      },
+      "sha256": "4a9f95359f7e449ce6a2f84ed25309011f404b4621375b568aec2eaaf61defa8"
+    },
+    {
+      "query": {
+        "search": "ref5"
+      },
+      "sha256": "7b3e46d5e3efff55baaec534c0a818d1f9d37db3cc56f900c238324bab1eb7cf"
+    },
+    {
+      "query": {
+        "search": "inv-1"
+      },
+      "sha256": "0239bc7be708083236d50a07874654d071740d219632b89f63dc16195c86dd4e"
+    },
+    {
+      "query": {
+        "search": "charger"
+      },
+      "sha256": "0239bc7be708083236d50a07874654d071740d219632b89f63dc16195c86dd4e"
+    },
+    {
+      "query": {
+        "search": "absent"
+      },
+      "sha256": "9010ab4984e8b971c50732da583135b3832fafb3e262746ec2f0e7dc25ecbfe3"
+    }
+  ]
+}

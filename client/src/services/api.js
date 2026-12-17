@@ -43,7 +43,10 @@ api.interceptors.response.use(
       error.message?.includes('Network Error');
 
     const retryCount = config?._retryCount || 0;
-    if (config && !config._noRetry && retryCount < 3 && isColdStartError) {
+    // A timed-out write may already have succeeded. Retrying it without server
+    // idempotency support can duplicate a payment, invoice or notification.
+    const isSafeRead = ['get', 'head', 'options'].includes(config?.method?.toLowerCase() || 'get');
+    if (config && isSafeRead && !config._noRetry && retryCount < 3 && isColdStartError) {
       config._retryCount = retryCount + 1;
       config._retry = true;
 
@@ -86,7 +89,9 @@ api.interceptors.response.use(
     }
 
     const message =
-      errorData?.message ||
+      (config && !isSafeRead && isColdStartError
+        ? 'The server response was interrupted. This change may already have been saved. Refresh and check before trying again.'
+        : errorData?.message) ||
       (error.code === 'ECONNABORTED'
         ? 'Server is taking longer to respond while waking up. Please retry in a moment.'
         : error.message || 'An unexpected error occurred. Please try again.');

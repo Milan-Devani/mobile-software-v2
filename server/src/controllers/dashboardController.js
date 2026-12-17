@@ -3,8 +3,10 @@ import { db } from '../db/db.js';
 export const getDashboardStats = async (req, res, next) => {
   try {
     const { startDate, endDate } = req.query;
-    const { jobs } = await db.jobs.list({ limit: 5000, startDate, endDate });
-    const { sales } = await db.sales.list({ limit: 5000, startDate, endDate });
+    const [{ jobs }, { sales }] = await Promise.all([
+      db.jobs.list({ limit: 5000, startDate, endDate }),
+      db.sales.list({ limit: 5000, startDate, endDate }),
+    ]);
     const today = new Date().toISOString().slice(0, 10);
 
     const counts = {
