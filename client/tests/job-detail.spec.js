@@ -37,7 +37,7 @@ async function setup(page, overrides = {}, role = 'admin', routeId = 'job-one') 
         return respond({ job: state.job });
       }
       if (path === '/api/settings') return respond({ shop: { name: 'Test Shop', currency_symbol: '₹', tax_rate: 18 } });
-      if (path === '/api/parts') return respond({ parts: [], total: 0 });
+      if (path === '/api/parts') return respond(state.readParts?.(url.searchParams) || { parts: [], total: 0 });
       if (path === '/api/auth/me') return respond({ user: { ...user, role_id: role } });
       if (path === '/api/jobs') return respond({ jobs: [], total: 0 });
       return respond({ logs: [], notifications: [], users: [], total: 0 });
@@ -159,7 +159,8 @@ test('payment refresh retains page DOM, blocks stale actions and updates balance
   await expect(page.locator('[aria-busy="true"][inert]')).toHaveCount(0);
   await expect(page.getByText('Payment Ledger (1)', { exact: true })).toBeVisible();
   await expect(page.getByText('₹750.00', { exact: true }).first()).toBeVisible();
-  expect(state.reads.filter(path => path === '/api/parts')).toHaveLength(initialPartsReads + 1);
+  expect(state.reads.filter(path => path === '/api/parts')).toHaveLength(initialPartsReads);
+  expect(initialPartsReads).toBe(0);
   expect(state.writes.filter(write => write.path === '/api/payments')).toHaveLength(1);
   expect(state.errors).toEqual([]);
 });
@@ -168,6 +169,29 @@ test('delivered jobs retain diagnosis edit lock', async ({ page }) => {
   await setup(page, { status: 'DELIVERED', balance_due: 0, paid_amount: 1000 });
   await page.getByRole('button', { name: 'Diagnosis & Solution', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit Diagnosis', exact: true })).toBeDisabled();
+});
+
+test('estimate inventory opens on demand and can select a part beyond the first page', async ({ page }) => {
+  const state = await setup(page);
+  const part = (id, name) => ({ id, name, selling_price: 150, stock_quantity: 3 });
+  const display = part('part-51', 'QA display beyond page one');
+  state.readParts = (params) => {
+    if (params.get('search') === 'QA display') return { parts: [display], total: 1 };
+    if (params.get('offset') === '50') return { parts: [display], total: 51 };
+    return { parts: Array.from({ length: 50 }, (_, i) => part(`part-${i}`, `Fixture part ${i}`)), total: 51 };
+  };
+  await page.getByRole('button', { name: 'Parts & Estimate', exact: true }).click();
+  await page.getByRole('button', { name: 'Create Estimate', exact: true }).first().click();
+  expect(state.reads).not.toContain('/api/parts');
+  await page.getByRole('button', { name: '+ From Inventory...', exact: true }).click();
+  await page.getByRole('button', { name: 'Next parts', exact: true }).click();
+  await expect(page.getByRole('button', { name: /QA display beyond page one/ })).toBeVisible();
+  const search = page.getByPlaceholder('Search parts by name, brand, SKU...');
+  await search.fill('QA display');
+  await expect(page.getByText('Matching parts (1)', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /QA display beyond page one/ }).click();
+  await expect(page.locator('input').filter({ visible: true }).and(page.locator('[value="QA display beyond page one"]'))).toHaveCount(1);
+  expect(state.errors).toEqual([]);
 });
 
 test('staff retain restricted diagnosis controls', async ({ page }) => {

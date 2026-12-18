@@ -150,10 +150,13 @@ export const PartsList = () => {
     },
   });
 
+  const beginCategoriesRequest = useLatestRequest();
   const fetchCategories = async () => {
+    const isLatest = beginCategoriesRequest();
     try {
       setLoadingCategories(true);
       const res = await partsService.getCategories();
+      if (!isLatest()) return;
       const catList = Array.isArray(res) ? res : res.categories || [];
       const detList =
         res.details ||
@@ -177,7 +180,7 @@ export const PartsList = () => {
     } catch {
       // Keep defaults
     } finally {
-      setLoadingCategories(false);
+      if (isLatest()) setLoadingCategories(false);
     }
   };
 
@@ -312,6 +315,7 @@ export const PartsList = () => {
           toast.success(res.message || `Deleted ${selectedIds.length} parts`);
           setSelectedIds([]);
           fetchParts(page, pageSize);
+          fetchCategories();
         } catch (err) {
           toast.error(err.message || "Failed to delete parts");
         }
@@ -554,6 +558,7 @@ export const PartsList = () => {
           setSelectedCategoryItemIds(new Set());
           fetchCategoryItems(selectedCategoryName || "");
           fetchParts();
+          fetchCategories();
         } catch (err) {
           toast.error(err.message || "Failed to delete items");
         }
@@ -584,6 +589,8 @@ export const PartsList = () => {
       toast.success("Inventory stock updated!");
       setIsAdjustModalOpen(false);
       fetchParts();
+      fetchCategories();
+      if (selectedCategoryName) fetchCategoryItems(selectedCategoryName);
     } catch (err) {
       toast.error(err.message || "Failed to adjust stock");
     } finally {
@@ -605,6 +612,7 @@ export const PartsList = () => {
           await partsService.deletePart(part.id);
           toast.success("Part deleted from catalog");
           fetchParts();
+          fetchCategories();
         } catch (err) {
           toast.error(err.message);
         }

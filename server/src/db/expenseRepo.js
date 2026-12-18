@@ -65,6 +65,7 @@ const resolveUniqueTxnId = (candidate, usedIds, fallbackSeed) => {
 export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRepo = null, ensureFreshSync = null) => {
   const { safeInsert, safeUpdate, safeDelete } = supabaseHelpers;
   let hydratedFallback = false;
+  const shopReads = new Map();
 
   const ensureCollection = async () => {
     const localDb = getLocalDb();
@@ -100,29 +101,58 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
 
   const syncShopEntriesFromSupabase = async (shopId) => {
     if (!isSupabaseConfigured()) return;
+    const pending = shopReads.get(shopId);
+    if (pending) return pending.promise;
+    const read = { invalidated: false };
+    read.promise = loadShopEntries(shopId, read).finally(() => shopReads.delete(shopId));
+    shopReads.set(shopId, read);
+    return read.promise;
+  };
+
+  const invalidateShopRead = (shopId) => {
+    const pending = shopReads.get(shopId);
+    if (pending) pending.invalidated = true;
+  };
+
+  const loadShopEntries = async (shopId, read) => {
     try {
-      const { data, error } = await getSupabase()
-        .from('expense_entries')
-        .select('*')
-        .eq('shop_id', shopId)
-        .limit(5000);
-      if (!error && Array.isArray(data)) {
-        const localDb = getLocalDb();
-        const existingLocal = (localDb.expense_entries || []).filter((e) => e.shop_id === shopId);
-        // Auto-promote fallback rows created before SQL migration is applied
-        if (data.length === 0 && existingLocal.length > 0 && getSettingsRepo) {
-          const fallbackRows = await getSettingsRepo()?.get(SETTINGS_FALLBACK_KEY);
-          if (Array.isArray(fallbackRows) && fallbackRows.length > 0) {
-            const promoted = await safeInsert('expense_entries', existingLocal);
-            if (promoted) {
+      const client = getSupabase();
+      const data = [];
+      const pageSize = 1000;
+      let total = null;
+      while (true) {
+        const offset = data.length;
+        const { data: page, error, count } = await client.from('expense_entries')
+          .select('*', offset === 0 ? { count: 'exact' } : {})
+          .eq('shop_id', shopId)
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        // Keep the previous snapshot if paging fails partway through.
+        if (read.invalidated || error || !Array.isArray(page)) return;
+        if (offset === 0) total = count ?? null;
+        data.push(...page);
+        if (total !== null ? data.length >= total : page.length < pageSize) break;
+        if (!page.length) return;
+      }
+      const localDb = getLocalDb();
+      const existingLocal = (localDb.expense_entries || []).filter((e) => e.shop_id === shopId);
+      // Auto-promote fallback rows created before SQL migration is applied.
+      if (data.length === 0 && existingLocal.length > 0 && getSettingsRepo) {
+        const fallbackRows = await getSettingsRepo()?.get(SETTINGS_FALLBACK_KEY);
+        if (read.invalidated) return;
+        if (Array.isArray(fallbackRows) && fallbackRows.length > 0) {
+          const promoted = await safeInsert('expense_entries', existingLocal);
+          if (promoted) {
+            if (!read.invalidated) {
               await getSettingsRepo()?.set(SETTINGS_FALLBACK_KEY, [], 'Promoted to expense_entries table');
-              return;
             }
+            return;
           }
         }
-        const others = (localDb.expense_entries || []).filter((e) => e.shop_id !== shopId);
-        localDb.expense_entries = [...data, ...others];
       }
+      if (read.invalidated) return;
+      const others = (localDb.expense_entries || []).filter((e) => e.shop_id !== shopId);
+      localDb.expense_entries = [...data, ...others];
     } catch (_) {}
   };
 
@@ -292,6 +322,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
         endDate = '',
         page = 1,
         limit = 25,
+        all = false,
       } = {}
     ) => {
       if (ensureFreshSync) await ensureFreshSync(3000);
@@ -386,13 +417,13 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
       const safePage = Math.max(1, parseInt(page, 10) || 1);
       const safeLimit = Math.min(2000, Math.max(1, parseInt(limit, 10) || 25));
       const total = filtered.length;
-      const entries = filtered.slice((safePage - 1) * safeLimit, safePage * safeLimit);
+      const entries = all ? filtered : filtered.slice((safePage - 1) * safeLimit, safePage * safeLimit);
 
       return {
         entries,
         total,
-        page: safePage,
-        limit: safeLimit,
+        page: all ? 1 : safePage,
+        limit: all ? total : safeLimit,
         categories: Array.from(categoriesSet).sort(),
         stats: {
           total_got: round2(totalGotAll),
@@ -462,6 +493,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
         updated_at: nowIso,
       };
 
+      invalidateShopRead(shopId);
       localDb.expense_entries.unshift(record);
       let supabaseSaved = false;
       if (isSupabaseConfigured()) {
@@ -493,6 +525,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
       if (cleanUpdates.entry_date) cleanUpdates.entry_date = toIsoDateTime(cleanUpdates.entry_date);
 
       const updated = { ...localDb.expense_entries[idx], ...cleanUpdates };
+      invalidateShopRead(shopId);
       localDb.expense_entries[idx] = updated;
 
       let supabaseSaved = false;
@@ -516,6 +549,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
       );
       if (!existing) return false;
 
+      invalidateShopRead(shopId);
       localDb.expense_entries = (localDb.expense_entries || []).filter(
         (e) => !(e.id === id && e.shop_id === shopId)
       );
@@ -544,6 +578,7 @@ export const setupExpenseRepo = (getLocalDb, supabaseHelpers = {}, getSettingsRe
       if (matchingIds.length === 0) return 0;
 
       const matchSet = new Set(matchingIds);
+      invalidateShopRead(shopId);
       localDb.expense_entries = (localDb.expense_entries || []).filter(
         (e) => !(e.shop_id === shopId && matchSet.has(e.id))
       );

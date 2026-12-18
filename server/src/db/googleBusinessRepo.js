@@ -200,18 +200,35 @@ export const setupGoogleBusinessRepo = (getLocalDb, supabaseHelpers = {}, getSet
     clearStaleSyncLocks: async () => {
       await ensureCollections();
       const localDb = getLocalDb();
-      const stale = (localDb.google_business_connections || []).filter(
-        (c) => c.sync_status === 'SYNCING' || Boolean(c.sync_lock_until)
+      const now = new Date().toISOString();
+      const stale = (localDb.google_business_connections || []).filter(c =>
+        c.sync_lock_until && new Date(c.sync_lock_until).getTime() <= Date.parse(now)
       );
+      let cleared = 0;
       for (const conn of stale) {
-        await googleBusinessConnections.upsertByShopId(conn.shop_id, {
+        const updates = {
           sync_lock_until: null,
           sync_status: conn.sync_status === 'SYNCING'
             ? (conn.last_synced_at ? 'SUCCESS' : 'IDLE')
             : conn.sync_status,
-        });
+        };
+        if (isSupabaseConfigured()) {
+          const { data, error } = await getSupabase().from('google_business_connections')
+            .update(updates)
+            .eq('shop_id', conn.shop_id)
+            .eq('sync_lock_until', conn.sync_lock_until)
+            .lte('sync_lock_until', now)
+            .select()
+            .maybeSingle();
+          if (error || !data) continue;
+          const index = localDb.google_business_connections.findIndex(row => row.shop_id === conn.shop_id);
+          if (index >= 0) localDb.google_business_connections[index] = data;
+        } else {
+          Object.assign(conn, updates);
+        }
+        cleared++;
       }
-      return stale.length;
+      return cleared;
     },
 
     listActiveForSync: async () => {

@@ -4,6 +4,7 @@ import { createInitialSeedData } from './seedData.js';
 import { setupVendorRepo } from './vendorRepo.js';
 import { setupGoogleBusinessRepo } from './googleBusinessRepo.js';
 import { setupExpenseRepo } from './expenseRepo.js';
+import { AppError } from '../middleware/errorHandler.js';
 
 // In-memory synchronized mirror of Supabase PostgreSQL tables
 let localDb = null;
@@ -156,9 +157,24 @@ export const safeSupabaseUpsert = async (table, data, onConflict = 'id') => {
   }
 };
 
-let lastSyncTimestamp = 0;
-let isSyncInProgress = false;
-let syncPromise = null;
+const tableSyncedAt = new Map();
+const tableSyncRequests = new Map();
+let reservedPartSequence = 0;
+
+const SYNC_TABLES = [
+  'shops', 'roles', 'users', 'customers', 'devices', 'parts', 'repair_jobs',
+  'job_status_history', 'diagnoses', 'repair_estimates', 'repair_estimate_items',
+  'part_stock_movements', 'repair_tests', 'payments', 'invoices', 'invoice_items',
+  'notification_logs', 'attachments', 'backup_logs', 'settings', 'sales', 'vendors',
+  'vendor_transactions', 'vendor_mobiles', 'vendor_status_history', 'vendor_ledger',
+  'vendor_payments', 'recycle_bin', 'review_settings', 'review_requests',
+  'google_business_connections', 'google_business_reviews', 'expense_entries',
+];
+const JOB_LIST_TABLES = ['repair_jobs', 'customers', 'devices', 'users', 'repair_estimates', 'repair_estimate_items'];
+const JOB_DETAIL_TABLES = [...JOB_LIST_TABLES, 'diagnoses', 'repair_job_parts', 'repair_job_labor',
+  'repair_tests', 'payments', 'invoices', 'attachments', 'job_status_history'];
+const SALE_NUMBER_TABLES = ['sales', 'invoices', 'recycle_bin'];
+const SEED_FALLBACK_TABLES = new Set(['shops', 'roles', 'users']);
 
 export const extractInvoiceSeq = (rawNumber, explicitSeq = null) => {
   const numSeq = parseInt(explicitSeq, 10);
@@ -202,121 +218,69 @@ const selectAllRows = async (supabase, table, columns = '*') => {
   return { data: rows, error: null };
 };
 
-export const syncFromSupabase = async () => {
-  if (!isSupabaseConfigured()) return;
-  if (isSyncInProgress && syncPromise) {
-    return syncPromise;
-  }
-  const supabase = getSupabase();
-  if (!supabase) return;
-
-  isSyncInProgress = true;
-  const syncStartTime = Date.now();
-  syncPromise = (async () => {
+const syncTable = (supabase, table) => {
+  const pending = tableSyncRequests.get(table);
+  if (pending) return pending;
+  const store = localDb;
+  const startedAt = Date.now();
+  const request = Promise.resolve().then(async () => {
     try {
-      const coreTables = [
-        'shops',
-        'roles',
-        'users',
-        'customers',
-        'devices',
-        'parts',
-        'repair_jobs',
-        'job_status_history',
-        'diagnoses',
-        'repair_estimates',
-        'repair_estimate_items',
-        'part_stock_movements',
-        'repair_tests',
-        'payments',
-        'invoices',
-        'invoice_items',
-        'notification_logs',
-        'attachments',
-        'backup_logs',
-        'settings',
-        'sales',
-        'vendors',
-        'vendor_transactions',
-        'vendor_mobiles',
-        'vendor_status_history',
-        'vendor_ledger',
-        'vendor_payments',
-        'recycle_bin',
-        'review_settings',
-        'review_requests',
-        'google_business_connections',
-        'google_business_reviews',
-        'expense_entries',
-      ];
-
-      const seedFallbackTables = new Set(['shops', 'roles', 'users']);
-
-      await Promise.all(
-        coreTables.map(async (tbl) => {
-          try {
-            const { data, error } = await selectAllRows(supabase, tbl);
-            if (!error && Array.isArray(data)) {
-              if (!seedFallbackTables.has(tbl) || data.length > 0) {
-                if (tbl === 'repair_jobs') {
-                  data.forEach((j) => {
-                    // Merge legacy "Returned Unrepaired" status into "Not Repaired" (CANCELLED)
-                    if (j.status === 'RETURNED_UNREPAIRED') j.status = 'CANCELLED';
-                    if ((!j.warranty_parts || j.warranty_parts.length === 0) && Array.isArray(j.device_condition?.warranty_parts)) {
-                      j.warranty_parts = j.device_condition.warranty_parts;
-                    }
-                    if ((!j.warranty_history || j.warranty_history.length === 0) && Array.isArray(j.device_condition?.warranty_history)) {
-                      j.warranty_history = j.device_condition.warranty_history;
-                    }
-                  });
-                }
-                if (tbl === 'sales') {
-                  data.forEach((s) => {
-                    if (!s.invoice_no_seq) {
-                      const seq = extractInvoiceSeq(s.invoice_number, s.invoice_no_seq);
-                      if (seq > 0) s.invoice_no_seq = seq;
-                    }
-                  });
-                }
-                // Preserve any local records created while this sync request was in flight
-                const existingLocal = Array.isArray(localDb?.[tbl]) ? localDb[tbl] : [];
-                const remoteIds = new Set(data.map((r) => r.id));
-                const recentInFlight = existingLocal.filter((r) => {
-                  if (!r || !r.id || remoteIds.has(r.id)) return false;
-                  const createdMs = r.created_at ? new Date(r.created_at).getTime() : 0;
-                  return createdMs >= syncStartTime - 5000;
-                });
-                localDb[tbl] = recentInFlight.length > 0 ? [...data, ...recentInFlight] : data;
-              }
+      const { data, error } = await selectAllRows(supabase, table);
+      if (!store || store !== localDb || error || !Array.isArray(data)) return;
+      if (SEED_FALLBACK_TABLES.has(table) && data.length === 0) return;
+      if (table === 'repair_jobs') {
+        for (const job of data) {
+          if (job.status === 'RETURNED_UNREPAIRED') job.status = 'CANCELLED';
+          for (const key of ['warranty_parts', 'warranty_history']) {
+            if (!job[key]?.length && Array.isArray(job.device_condition?.[key])) {
+              job[key] = job.device_condition[key];
             }
-          } catch (_) {
-            // Table may not exist yet or empty
           }
-        })
+        }
+      } else if (table === 'sales') {
+        for (const sale of data) {
+          if (!sale.invoice_no_seq) {
+            const seq = extractInvoiceSeq(sale.invoice_number);
+            if (seq > 0) sale.invoice_no_seq = seq;
+          }
+        }
+      }
+      const remoteIds = new Set(data.map(row => row.id));
+      const recent = (store[table] || []).filter(row =>
+        row?.id && !remoteIds.has(row.id) && new Date(row.created_at || 0).getTime() >= startedAt - 5000
       );
-
-      lastSyncTimestamp = Date.now();
-      console.log('🔄 Live database synchronized from Supabase PostgreSQL.');
-    } catch (err) {
-      console.warn('⚠️ Supabase live sync warning:', err.message);
+      store[table] = recent.length ? [...data, ...recent] : data;
+    } catch (_) {
+      // Retain the last available copy if an optional table or transport is unavailable.
     } finally {
-      isSyncInProgress = false;
-      syncPromise = null;
+      if (tableSyncRequests.get(table) === request) {
+        tableSyncRequests.delete(table);
+        if (localDb === store) tableSyncedAt.set(table, Date.now());
+      }
     }
-  })();
-
-  return syncPromise;
+  });
+  tableSyncRequests.set(table, request);
+  return request;
 };
 
-export const ensureFreshSync = async (maxAgeMs = 5000) => {
+export const syncFromSupabase = async (tables = SYNC_TABLES) => {
   if (!isSupabaseConfigured()) return;
-  if (Date.now() - lastSyncTimestamp > maxAgeMs) {
-    await syncFromSupabase();
-  }
+  const supabase = getSupabase();
+  if (supabase) await Promise.all(tables.map(table => syncTable(supabase, table)));
+};
+
+export const ensureFreshSync = async (maxAgeMs = 5000, tables = SYNC_TABLES) => {
+  if (!isSupabaseConfigured()) return;
+  const now = Date.now();
+  const stale = tables.filter(table => now - (tableSyncedAt.get(table) ?? -Infinity) > maxAgeMs);
+  if (stale.length) await syncFromSupabase(stale);
 };
 
 // Initialize database directly from Supabase PostgreSQL (no local db.json file)
 export const initDb = async () => {
+  tableSyncedAt.clear();
+  tableSyncRequests.clear();
+  reservedPartSequence = 0;
   localDb = await createInitialSeedData();
 
   localDb.vendors = localDb.vendors || [];
@@ -343,6 +307,51 @@ export const initDb = async () => {
   }
 };
 const saveLocalDb = () => {};
+
+const requirePersistedRow = (rows, message) => {
+  if (isSupabaseConfigured() && !rows?.length) {
+    throw new AppError(message, 503, 'DATABASE_WRITE_UNCONFIRMED');
+  }
+};
+
+// Payment deletion changes balances only. Keep the issued invoice identity,
+// existing item IDs, warranty terms and notes as they were.
+const refreshBalancesAfterPaymentDeletion = async (jobId) => {
+  const job = (localDb.repair_jobs || []).find(row => row.id === jobId);
+  if (!job) return;
+  const totalPaid = (localDb.payments || []).reduce(
+    (sum, payment) => payment.job_id === jobId ? sum + (parseFloat(payment.amount) || 0) : sum,
+    0
+  );
+  const balanceDue = Math.max(0, parseFloat(((job.total_amount || 0) - totalPaid).toFixed(2)));
+  const balance = {
+    paid_amount: parseFloat(totalPaid.toFixed(2)),
+    balance_due: balanceDue,
+    payment_status: Number(job.total_amount || 0) > 0 && balanceDue === 0
+      ? 'PAID'
+      : totalPaid > 0 ? 'PARTIAL' : 'UNPAID',
+  };
+  Object.assign(job, balance, { updated_at: new Date().toISOString() });
+  const invoices = (localDb.invoices || []).filter(row => row.job_id === jobId);
+  const invoiceUpdates = invoices.map(invoice => {
+    const due = Math.max(0, Number(((invoice.total_amount ?? job.total_amount ?? 0) - totalPaid).toFixed(2)));
+    const fields = {
+      paid_amount: balance.paid_amount,
+      balance_due: due,
+      payment_status: due === 0 ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID',
+    };
+    Object.assign(invoice, fields);
+    return { id: invoice.id, fields };
+  });
+  if (!isSupabaseConfigured()) return;
+  const saved = await Promise.all([
+    safeSupabaseUpdate('repair_jobs', jobId, { ...balance, updated_at: job.updated_at }),
+    ...invoiceUpdates.map(({ id, fields }) => safeSupabaseUpdate('invoices', id, fields)),
+  ]);
+  for (const rows of saved) {
+    requirePersistedRow(rows, 'Payment deleted, but balance storage could not be confirmed. Refresh and check the job and invoice.');
+  }
+};
 
 /** Map of key → FIRST row with that key (same result as rows.find(r => r[key] === k)). */
 const indexFirstBy = (rows, key) => {
@@ -462,8 +471,8 @@ export const generateNextInvoiceNumber = async () => {
 };
 
 // Next Sales Invoice Number generator
-export const generateNextSaleInvoiceNumber = async () => {
-  await ensureFreshSync(2000);
+export const generateNextSaleInvoiceNumber = async ({ preview = false } = {}) => {
+  await ensureFreshSync(2000, SALE_NUMBER_TABLES);
   const currentYear = new Date().getFullYear();
   const prefix = `INV-${currentYear}-`;
   let highestSeq = 0;
@@ -493,7 +502,7 @@ export const generateNextSaleInvoiceNumber = async () => {
     }
   }
 
-  if (isSupabaseConfigured()) {
+  if (!preview && isSupabaseConfigured()) {
     try {
       const supabase = getSupabase();
       if (supabase) {
@@ -563,7 +572,7 @@ const { expenseEntries } = setupExpenseRepo(
   () => localDb,
   supabaseHelpers,
   () => db.settings,
-  () => ensureFreshSync(5000)
+  (maxAgeMs) => ensureFreshSync(maxAgeMs, ['shops', 'settings', 'repair_jobs', 'customers', 'devices', 'payments', 'sales'])
 );
 
 export {
@@ -1112,8 +1121,9 @@ export const db = {
 
   // REPAIR JOBS
   jobs: {
-    list: async ({ status, customerId, technicianId, search, startDate, endDate, limit = 50, offset = 0, sortBy = 'created_at', sortDir = 'desc' } = {}) => {
-      await ensureFreshSync(5000);
+    refreshDetails: () => ensureFreshSync(5000, JOB_DETAIL_TABLES),
+    list: async ({ status, customerId, technicianId, search, startDate, endDate, limit = 50, offset = 0, sortBy = 'created_at', sortDir = 'desc', hydrateLimit = Infinity } = {}) => {
+      await ensureFreshSync(5000, JOB_LIST_TABLES);
       // In local engine
       let jobs = [...(localDb.repair_jobs || [])];
 
@@ -1175,12 +1185,15 @@ export const db = {
           );
         });
       }
+      const createdTimes = sortBy === 'created_at'
+        ? new Map(jobs.map(job => [job, new Date(job.created_at).getTime()]))
+        : null;
       const compareJobs = (a, b) => {
         let valA = a[sortBy];
         let valB = b[sortBy];
-        if (sortBy === 'created_at') {
-          valA = new Date(valA).getTime();
-          valB = new Date(valB).getTime();
+        if (createdTimes) {
+          valA = createdTimes.get(a);
+          valB = createdTimes.get(b);
         }
         if (sortDir === 'asc') return valA > valB ? 1 : -1;
         return valA < valB ? 1 : -1;
@@ -1195,7 +1208,8 @@ export const db = {
       const itemsByEstimateId = groupBy(localDb.repair_estimate_items, 'estimate_id');
 
       // Populate joined customer & device
-      let populated = jobs.map(j => {
+      const hydrateCount = needsHydratedSort ? jobs.length : Math.min(hydrateLimit, jobs.length);
+      let populated = (hydrateCount === jobs.length ? jobs : jobs.slice(0, hydrateCount)).map(j => {
         const customer = customersById.get(j.customer_id) || {};
         const device = devicesById.get(j.device_id) || {};
         const tech = usersById.get(j.assigned_technician_id) || null;
@@ -1260,6 +1274,7 @@ export const db = {
       });
 
       if (needsHydratedSort) populated = populated.sort(compareJobs).slice(offset, offset + limit);
+      else if (hydrateCount < jobs.length) populated = populated.concat(jobs.slice(hydrateCount));
       return { jobs: populated, total };
     },
 
@@ -1887,7 +1902,7 @@ export const db = {
   // PARTS & INVENTORY
   parts: {
     list: async ({ category, search, lowStockOnly = false, startDate = '', endDate = '', limit = 50, offset = 0 } = {}) => {
-      await ensureFreshSync(5000);
+      await ensureFreshSync(5000, ['parts']);
       let parts = [...(localDb.parts || [])];
 
       if (startDate) {
@@ -1922,6 +1937,8 @@ export const db = {
         parts = parts.filter(p =>
           p.name.toLowerCase().includes(q) ||
           (p.part_code && p.part_code.toLowerCase().includes(q)) ||
+          (p.sku && String(p.sku).toLowerCase().includes(q)) ||
+          (p.model_compatibility && String(p.model_compatibility).toLowerCase().includes(q)) ||
           (p.compatible_models && p.compatible_models.toLowerCase().includes(q)) ||
           (p.brand && p.brand.toLowerCase().includes(q)) ||
           (p.serial_number && p.serial_number.toLowerCase().includes(q)) ||
@@ -1940,7 +1957,13 @@ export const db = {
       return (localDb.parts || []).find(p => p.id === id) || null;
     },
     create: async (partData) => {
-      const codeSeq = (localDb.parts?.length || 0) + 1;
+      const parts = localDb.parts || [];
+      const highest = parts.reduce((max, part) => {
+        const match = /^PART-(\d+)$/i.exec(part.part_code || '');
+        return match ? Math.max(max, Number(match[1])) : max;
+      }, Math.max(reservedPartSequence, parts.length));
+      const codeSeq = highest + 1;
+      reservedPartSequence = codeSeq;
       const newPart = {
         id: uuidv4(),
         part_code: `PART-${String(codeSeq).padStart(3, '0')}`,
@@ -1957,9 +1980,11 @@ export const db = {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       };
-      localDb.parts.push(newPart);
+      const inserted = await safeSupabaseInsert('parts', newPart);
+      requirePersistedRow(inserted, 'Inventory storage could not confirm the new part. Refresh and check the catalog.');
+      localDb.parts ||= [];
+      if (!localDb.parts.some(part => part.id === newPart.id)) localDb.parts.push(newPart);
       saveLocalDb();
-      await safeSupabaseInsert('parts', newPart);
       return newPart;
     },
     update: async (id, updates) => {
@@ -2086,7 +2111,7 @@ export const db = {
       return count;
     },
     getCategories: async () => {
-      await ensureFreshSync(5000);
+      await ensureFreshSync(5000, ['parts', 'settings']);
       const customSetting = await db.settings.get('part_categories');
       const customList = Array.isArray(customSetting) ? customSetting : [];
       const deletedSetting = await db.settings.get('deleted_part_categories');
@@ -2430,85 +2455,20 @@ export const db = {
       return { payments: sliced, total, stats: { totalAmount, cashTotal, cardTotal, upiTotal } };
     },
     delete: async (id) => {
-      const idx = (localDb.payments || []).findIndex(p => p.id === id);
-      if (idx === -1) return false;
-      const payment = localDb.payments[idx];
-      const jobId = payment.job_id;
-
-      localDb.payments.splice(idx, 1);
-
-      // Recalculate job balance
-      const job = (localDb.repair_jobs || []).find(j => j.id === jobId);
-      if (job) {
-        const remaining = (localDb.payments || []).filter(p => p.job_id === jobId);
-        const totalPaid = remaining.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-        job.paid_amount = parseFloat(totalPaid.toFixed(2));
-        job.balance_due = Math.max(0, parseFloat(((job.total_amount || 0) - totalPaid).toFixed(2)));
-        job.payment_status = (Number(job.total_amount || 0) > 0 && job.balance_due === 0) ? 'PAID' : (totalPaid > 0 ? 'PARTIAL' : 'UNPAID');
-        job.updated_at = new Date().toISOString();
-      }
-
-      saveLocalDb();
-
-      await safeSupabaseDelete('payments', id);
-      if (job) {
-        await safeSupabaseUpdate('repair_jobs', jobId, {
-          paid_amount: job.paid_amount,
-          balance_due: job.balance_due,
-          payment_status: job.payment_status,
-          updated_at: job.updated_at
-        });
-      }
-
-      return true;
+      return (await db.payments.bulkDelete([id])) > 0;
     },
     bulkDelete: async (ids = []) => {
       if (!Array.isArray(ids) || ids.length === 0) return 0;
-      let count = 0;
-      const affectedJobIds = new Set();
-      for (const id of ids) {
-        const idx = (localDb.payments || []).findIndex(p => p.id === id);
-        if (idx !== -1) {
-          const jobId = localDb.payments[idx].job_id;
-          if (jobId) affectedJobIds.add(jobId);
-          localDb.payments.splice(idx, 1);
-          count++;
-        }
+      const requestedIds = new Set(ids);
+      const payments = (localDb.payments || []).filter(row => requestedIds.has(row.id));
+      if (!payments.length) return 0;
+      if (isSupabaseConfigured() && !(await safeSupabaseDelete('payments', payments.map(row => row.id)))) {
+        throw new AppError('Payment deletion could not be confirmed. Refresh and check the ledger.', 503, 'DATABASE_WRITE_UNCONFIRMED');
       }
-
-      // Recalculate each affected job
-      for (const jobId of affectedJobIds) {
-        const job = (localDb.repair_jobs || []).find(j => j.id === jobId);
-        if (job) {
-          const remaining = (localDb.payments || []).filter(p => p.job_id === jobId);
-          const totalPaid = remaining.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-          job.paid_amount = parseFloat(totalPaid.toFixed(2));
-          job.balance_due = Math.max(0, parseFloat(((job.total_amount || 0) - totalPaid).toFixed(2)));
-          job.payment_status = (Number(job.total_amount || 0) > 0 && job.balance_due === 0) ? 'PAID' : (totalPaid > 0 ? 'PARTIAL' : 'UNPAID');
-          job.updated_at = new Date().toISOString();
-        }
-      }
-
-      saveLocalDb();
-
-      if (isSupabaseConfigured() && ids.length > 0) {
-        try {
-          await getSupabase().from('payments').delete().in('id', ids);
-          for (const jobId of affectedJobIds) {
-            const job = (localDb.repair_jobs || []).find(j => j.id === jobId);
-            if (job) {
-              await safeSupabaseUpdate('repair_jobs', jobId, {
-                paid_amount: job.paid_amount,
-                balance_due: job.balance_due,
-                payment_status: job.payment_status,
-                updated_at: job.updated_at
-              });
-            }
-          }
-        } catch (_) {}
-      }
-
-      return count;
+      localDb.payments = (localDb.payments || []).filter(row => !requestedIds.has(row.id));
+      const affectedJobIds = new Set(payments.map(row => row.job_id).filter(Boolean));
+      await Promise.all(Array.from(affectedJobIds, refreshBalancesAfterPaymentDeletion));
+      return payments.length;
     }
   },
 
@@ -2646,7 +2606,7 @@ export const db = {
   // SALES (DIRECT INVOICES FOR PHONES & PARTS)
   sales: {
     list: async ({ search, status, sortBy = 'created_at', sortDir = 'desc', startDate, endDate, limit = 50, offset = 0 } = {}) => {
-      await ensureFreshSync(5000);
+      await ensureFreshSync(5000, ['sales']);
       let sales = [...(localDb.sales || [])];
 
       if (startDate) {
@@ -2823,7 +2783,6 @@ export const db = {
       }
 
       localDb.sales.push(newSale);
-      lastSyncTimestamp = Date.now();
       saveLocalDb();
       return newSale;
     },

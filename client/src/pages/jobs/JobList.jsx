@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Wrench,
   Search,
@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import Swal from "sweetalert2";
-import { useDebounce } from "../../hooks/useDebounce";
+import { useJobSearch } from "../../hooks/useJobSearch";
 import { jobService } from "../../services/jobService";
 import { invoiceService } from "../../services/invoiceService";
 import { formatDate } from "../../utils/dateFormatters";
@@ -62,6 +62,7 @@ export const JobList = () => {
   const [receiveRows, setReceiveRows] = useState([]);
   const [vendorMap, setVendorMap] = useState({});
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
 
   // Direct Number Send Invoice Modal State
@@ -74,34 +75,22 @@ export const JobList = () => {
   const currentSearch = searchParams.get("search") || "";
   const currentSort = searchParams.get("sortBy") || "created_at";
   const currentDir = searchParams.get("sortDir") || "desc";
-  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-  const pageSize = parseInt(searchParams.get("pageSize") || "10", 10);
+  const page = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
+  const pageSize = Math.min(200, Math.max(1, parseInt(searchParams.get("pageSize"), 10) || 10));
   const currentDatePreset = searchParams.get("datePreset") || "ALL";
   const currentStartDate = searchParams.get("startDate") || "";
   const currentEndDate = searchParams.get("endDate") || "";
 
-  const [searchInput, setSearchInput] = useState(currentSearch);
-  const debouncedSearch = useDebounce(searchInput, 500);
-
-  // Sync external search changes to local searchInput
-  useEffect(() => {
-    setSearchInput(currentSearch);
-  }, [currentSearch]);
-
-  // Automatically update search params 500ms after user stops typing
-  useEffect(() => {
-    const trimmed = debouncedSearch.trim();
-    if (trimmed !== currentSearch) {
-      const params = new URLSearchParams(searchParams);
-      if (trimmed) {
-        params.set("search", trimmed);
-      } else {
-        params.delete("search");
-      }
-      params.set("page", "1");
-      setSearchParams(params);
-    }
-  }, [debouncedSearch]);
+  const updateSearch = useCallback((query) => {
+    const params = new URLSearchParams(searchParams);
+    if (query) params.set("search", query);
+    else params.delete("search");
+    params.set("page", "1");
+    setSearchParams(params);
+  }, [searchParams, setSearchParams]);
+  const [searchInput, setSearchInput] = useJobSearch({
+    committed: currentSearch, scope: location.key, onCommit: updateSearch,
+  });
 
   const beginJobsRequest = useLatestRequest();
   const fetchJobs = async () => {
@@ -129,6 +118,13 @@ export const JobList = () => {
 
       const res = await jobService.getJobs(params);
       if (!isLatest()) return;
+      const lastPage = Math.max(1, Math.ceil((res.total || 0) / pageSize));
+      if (page > lastPage) {
+        const next = new URLSearchParams(searchParams);
+        next.set("page", String(lastPage));
+        setSearchParams(next, { replace: true });
+        return;
+      }
       setJobs(res.jobs || []);
       setTotal(res.total || 0);
     } catch {
@@ -224,16 +220,7 @@ export const JobList = () => {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     const trimmed = searchInput.trim();
-    if (trimmed !== currentSearch) {
-      const params = new URLSearchParams(searchParams);
-      if (trimmed) {
-        params.set("search", trimmed);
-      } else {
-        params.delete("search");
-      }
-      params.set("page", "1");
-      setSearchParams(params);
-    }
+    if (trimmed !== currentSearch) updateSearch(trimmed);
   };
 
   const toggleSelectAll = () => {
@@ -337,8 +324,8 @@ export const JobList = () => {
       if (result.isConfirmed) {
         try {
           await jobService.deleteJob(job.id);
-          setJobs((prev) => prev.filter((j) => j.id !== job.id));
-          setTotal((prev) => Math.max(0, prev - 1));
+          setSelectedIds((prev) => prev.filter((id) => id !== job.id));
+          fetchJobs();
           toast.success(`Job #${job.job_number} deleted successfully.`);
         } catch (err) {
           toast.error(err.message || "Failed to delete job sheet");
@@ -549,10 +536,7 @@ export const JobList = () => {
                 type="button"
                 onClick={() => {
                   setSearchInput("");
-                  const params = new URLSearchParams(searchParams);
-                  params.delete("search");
-                  params.set("page", "1");
-                  setSearchParams(params);
+                  if (currentSearch) updateSearch("");
                 }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--spatial-text-muted)] hover:text-[var(--spatial-text-title)] rounded-md transition-colors cursor-pointer"
                 title="Clear search"
@@ -995,6 +979,14 @@ export const JobList = () => {
                 </tbody>
               </table>
             </div>
+            <SpatialPagination
+              currentPage={page}
+              pageSize={pageSize}
+              totalItems={total}
+              onPageChange={handlePageChange}
+              onPageSizeChange={handlePageSizeChange}
+              pageSizeOptions={[10, 15, 20, 50]}
+            />
           </div>
         )}
       </Card>

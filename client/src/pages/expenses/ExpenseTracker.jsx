@@ -91,7 +91,7 @@ export const ExpenseTracker = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalDefaultType, setModalDefaultType] = useState('GIVE');
   const [editingEntry, setEditingEntry] = useState(null);
-  const [printEntries, setPrintEntries] = useState(null);
+  const [printData, setPrintData] = useState(null);
   const [printedAt, setPrintedAt] = useState(() => new Date().toISOString());
 
   // Bulk Selection (Manual entries)
@@ -253,17 +253,7 @@ export const ExpenseTracker = () => {
 
   const handleExportCsv = async () => {
     try {
-      const full = await expenseService.getEntries({
-        search: debouncedSearch,
-        entryType: entryTypeFilter,
-        sourceType: sourceFilter,
-        category: categoryFilter,
-        paymentMode: paymentModeFilter,
-        startDate,
-        endDate,
-        page: 1,
-        limit: 2000,
-      });
+      const full = await expenseService.getAllEntries(query);
       const rows = full?.entries || [];
       if (rows.length === 0) {
         toast('No entries to export.', { icon: 'ℹ️' });
@@ -299,25 +289,15 @@ export const ExpenseTracker = () => {
 
   const handlePrint = async () => {
     try {
-      const full = await expenseService.getEntries({
-        search: debouncedSearch,
-        entryType: entryTypeFilter,
-        sourceType: sourceFilter,
-        category: categoryFilter,
-        paymentMode: paymentModeFilter,
-        startDate,
-        endDate,
-        page: 1,
-        limit: 2000,
-      });
-      setPrintEntries(full?.entries || []);
+      const full = await expenseService.getAllEntries(query);
+      setPrintData({ entries: full.entries, summary: full.filtered_summary, startDate, endDate });
       setPrintedAt(new Date().toISOString());
       setTimeout(() => {
         window.print();
-        setPrintEntries(null);
+        setPrintData(null);
       }, 120);
     } catch {
-      window.print();
+      toast.error('Could not load the complete statement. Please try again.');
     }
   };
 
@@ -939,10 +919,10 @@ export const ExpenseTracker = () => {
       {/* Print Statement */}
       <ExpenseStatementPrintable
         shop={shop}
-        entries={printEntries || entries}
-        summary={filteredSummary}
-        startDate={startDate}
-        endDate={endDate}
+        entries={printData?.entries || entries}
+        summary={printData?.summary || filteredSummary}
+        startDate={printData?.startDate ?? startDate}
+        endDate={printData?.endDate ?? endDate}
         printedAt={printedAt}
       />
     </>

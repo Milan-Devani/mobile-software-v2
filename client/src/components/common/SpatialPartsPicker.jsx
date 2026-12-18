@@ -2,8 +2,11 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Package, ChevronDown, Search, X, Boxes } from 'lucide-react';
 import { formatIndianCurrency } from '../../utils/billFormatters';
 
+const PAGE_SIZE = 50;
+
 export const SpatialPartsPicker = ({
   parts = [],
+  loadParts,
   onSelect,
   placeholder = '+ From Inventory...',
   buttonClassName = '',
@@ -12,6 +15,9 @@ export const SpatialPartsPicker = ({
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [remoteResult, setRemoteResult] = useState(null);
+  const [retry, setRetry] = useState(0);
   const containerRef = useRef(null);
   const searchInputRef = useRef(null);
 
@@ -21,6 +27,22 @@ export const SpatialPartsPicker = ({
     }, 300);
     return () => clearTimeout(handler);
   }, [search]);
+
+  useEffect(() => {
+    if (!isOpen || !loadParts || search !== debouncedSearch) return;
+    let active = true;
+    const offset = (page - 1) * PAGE_SIZE;
+    loadParts({ search: debouncedSearch.trim(), limit: PAGE_SIZE, offset })
+      .then(result => {
+        if (!active) return;
+        const rows = result?.parts || (Array.isArray(result) ? result : []);
+        setRemoteResult({ search, page, rows, total: result?.total ?? rows.length });
+      })
+      .catch(() => {
+        if (active) setRemoteResult({ search, page, error: true });
+      });
+    return () => { active = false; };
+  }, [isOpen, loadParts, search, debouncedSearch, page, retry]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -51,11 +73,12 @@ export const SpatialPartsPicker = ({
         }
       }
 
-      setTimeout(() => {
+      const focusTimer = setTimeout(() => {
         searchInputRef.current?.focus();
       }, 50);
 
       return () => {
+        clearTimeout(focusTimer);
         if (parentCard) {
           parentCard.style.zIndex = prevZ;
           if (!prevPos || prevPos === 'static') {
@@ -66,6 +89,8 @@ export const SpatialPartsPicker = ({
     } else if (!isOpen) {
       setSearch('');
       setDebouncedSearch('');
+      setPage(1);
+      setRemoteResult(null);
     }
   }, [isOpen]);
 
@@ -84,6 +109,18 @@ export const SpatialPartsPicker = ({
   const handleSelect = (part) => {
     onSelect?.(part);
     setIsOpen(false);
+  };
+  const currentResult = remoteResult?.search === search && remoteResult?.page === page ? remoteResult : null;
+  const visibleParts = loadParts ? currentResult?.rows || [] : filteredParts;
+  const partsCount = loadParts ? currentResult?.total ?? 0 : filteredParts.length;
+  const updateSearch = (value) => {
+    setSearch(value);
+    setPage(1);
+    setRemoteResult(null);
+  };
+  const changePage = (value) => {
+    setRemoteResult(null);
+    setPage(value);
   };
 
   return (
@@ -112,13 +149,13 @@ export const SpatialPartsPicker = ({
               type="text"
               placeholder="Search parts by name, brand, SKU..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => updateSearch(e.target.value)}
               className="w-full pl-8 pr-7 py-2 text-xs spatial-input rounded-xl text-[var(--spatial-text-title)] placeholder:text-[var(--spatial-text-muted)] focus:outline-none"
             />
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={() => updateSearch('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--spatial-text-muted)] hover:text-[var(--spatial-text-title)] cursor-pointer"
               >
                 <X className="w-3 h-3 stroke-[2]" />
@@ -127,18 +164,25 @@ export const SpatialPartsPicker = ({
           </div>
 
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--spatial-text-muted)] px-1 flex items-center justify-between">
-            <span>In-Stock Parts ({filteredParts.length})</span>
+            <span>{loadParts ? 'Matching parts' : 'In-Stock Parts'} ({partsCount})</span>
             <Boxes className="w-3 h-3 text-[#0071e3] dark:text-[#0a84ff]" />
           </div>
 
           {/* Parts List */}
           <div className="max-h-[300px] overflow-y-scroll space-y-1 pr-0.5">
-            {filteredParts.length === 0 ? (
+            {loadParts && !currentResult ? (
+              <div role="status" className="p-3 text-xs text-[var(--spatial-text-muted)]">Loading inventory…</div>
+            ) : currentResult?.error ? (
+              <div role="alert" className="p-3 text-xs">
+                Unable to load inventory.{' '}
+                <button type="button" className="underline" onClick={() => { setRemoteResult(null); setRetry(n => n + 1); }}>Retry</button>
+              </div>
+            ) : visibleParts.length === 0 ? (
               <div className="py-6 text-center text-xs text-[var(--spatial-text-muted)]">
                 No matching parts found in inventory
               </div>
             ) : (
-              filteredParts.map((part) => {
+              visibleParts.map((part) => {
                 const stockQty = part.quantity !== undefined ? part.quantity : (part.stock_quantity ?? 0);
                 const price = Number(part.selling_price || part.cost_price || 0);
 
@@ -179,6 +223,13 @@ export const SpatialPartsPicker = ({
               })
             )}
           </div>
+          {loadParts && currentResult?.rows && (page > 1 || partsCount > PAGE_SIZE) && (
+            <div className="flex items-center justify-between gap-2 px-1 text-xs">
+              <button type="button" className="disabled:opacity-40" disabled={page === 1} onClick={() => changePage(page - 1)}>Previous parts</button>
+              <span>Page {page}</span>
+              <button type="button" className="disabled:opacity-40" disabled={page * PAGE_SIZE >= partsCount} onClick={() => changePage(page + 1)}>Next parts</button>
+            </div>
+          )}
         </div>
       )}
     </div>

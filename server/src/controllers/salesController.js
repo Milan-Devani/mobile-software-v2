@@ -34,7 +34,7 @@ export const getSales = async (req, res, next) => {
 
 export const getNextInvoiceNumber = async (req, res, next) => {
   try {
-    const nextSeq = await generateNextSaleInvoiceNumber();
+    const nextSeq = await generateNextSaleInvoiceNumber({ preview: true });
     res.json({
       success: true,
       data: nextSeq,

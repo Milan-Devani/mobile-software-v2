@@ -77,6 +77,7 @@ export const listExpenseEntries = async (req, res, next) => {
       endDate = '',
       page = 1,
       limit = 25,
+      all = '',
     } = req.query;
 
     const result = await db.expenseEntries.listUnified(shop.id, {
@@ -89,6 +90,7 @@ export const listExpenseEntries = async (req, res, next) => {
       endDate: String(endDate),
       page: parseInt(page, 10) || 1,
       limit: parseInt(limit, 10) || 25,
+      all: all === 'true',
     });
 
     res.json({

@@ -60,6 +60,7 @@ export const getJobs = async (req, res, next) => {
 export const getJobById = async (req, res, next) => {
   try {
     const { id } = req.params;
+    await db.jobs.refreshDetails();
     const job = await db.jobs.findById(id);
 
     if (!job) {

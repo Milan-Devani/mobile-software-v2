@@ -104,7 +104,6 @@ export const JobDetail = () => {
   const [job, setJob] = useState(null);
   const [loadedJobRoute, setLoadedJobRoute] = useState(null);
   const [shop, setShop] = useState(null);
-  const [availableParts, setAvailableParts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [checklistRevision, setChecklistRevision] = useState(0);
   const [activeTab, setActiveTab] = useState(queryTab || 'overview');
@@ -278,9 +277,7 @@ export const JobDetail = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPrintInvoiceOpen, isPrintJobSheetOpen]);
 
-  // Shop settings can't change from this page, so after the first successful load they
-  // are reused when the job is refetched after an action (parts are still refetched
-  // because stock levels can change).
+  // Reuse shop settings across job refreshes. The parts picker reads current stock when opened.
   const shopCacheRef = useRef(null);
   const beginJobRequest = useLatestRequest();
 
@@ -291,10 +288,9 @@ export const JobDetail = () => {
       const shopRequest = shopCacheRef.current
         ? Promise.resolve(shopCacheRef.current)
         : settingsService.getSettings().then((res) => res.shop).catch(() => null);
-      const [jobData, shopData, partsData] = await Promise.all([
+      const [jobData, shopData] = await Promise.all([
         jobService.getJobById(id),
         shopRequest,
-        partsService.getParts().catch(() => []),
       ]);
       // Ignore responses for a job the user has already navigated away from.
       if (!isLatest()) return;
@@ -306,7 +302,6 @@ export const JobDetail = () => {
       // Reinitialize the editable checklist from the server after a full job refresh.
       setChecklistRevision(revision => revision + 1);
       setShop(shopData);
-      setAvailableParts(partsData);
 
       // Auto-select tab: if queryTab is present (?tab=diagnosis from eye icon), honor it!
       if (queryTab) {
@@ -2472,9 +2467,8 @@ export const JobDetail = () => {
                 </span>
               </div>
 
-              {availableParts.length > 0 && (
                 <SpatialPartsPicker
-                  parts={availableParts}
+                  loadParts={partsService.getParts}
                   onSelect={(selected) => {
                     setEstimateForm((prev) => {
                       const items = [...(prev.items || [])];
@@ -2510,7 +2504,6 @@ export const JobDetail = () => {
                   }}
                   placeholder="+ From Inventory..."
                 />
-              )}
             </div>
 
             {/* Column Headers for larger screens */}

@@ -4,8 +4,8 @@ export const getDashboardStats = async (req, res, next) => {
   try {
     const { startDate, endDate } = req.query;
     const [{ jobs }, { sales }] = await Promise.all([
-      db.jobs.list({ limit: 5000, startDate, endDate }),
-      db.sales.list({ limit: 5000, startDate, endDate }),
+      db.jobs.list({ limit: Infinity, hydrateLimit: 10, startDate, endDate }),
+      db.sales.list({ limit: Infinity, startDate, endDate }),
     ]);
     const today = new Date().toISOString().slice(0, 10);
 

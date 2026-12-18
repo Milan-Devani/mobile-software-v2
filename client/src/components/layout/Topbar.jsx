@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import {
@@ -18,7 +18,7 @@ import {
   CalendarDays,
 } from 'lucide-react';
 import { setSearchQuery } from '../../store/jobSlice';
-import { useDebounce } from '../../hooks/useDebounce';
+import { useJobSearch } from '../../hooks/useJobSearch';
 import { useTheme, SPATIAL_STYLES, THEME_MODES } from '../../context/ThemeContext';
 import { Modal } from '../common/Modal';
 import { Badge } from '../common/Badge';
@@ -26,13 +26,27 @@ import { formatDateWithMonthName } from '../../utils/dateFormatters';
 
 export const Topbar = ({ onToggleSidebar, sidebarCollapsed = false }) => {
   const { user } = useSelector((state) => state.auth);
-  const [searchInput, setSearchInput] = useState('');
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
+  const onJobsPage = location.pathname === '/jobs';
+  const currentQuery = onJobsPage ? new URLSearchParams(location.search).get('search') || '' : '';
+  const updateJobSearch = useCallback((query) => {
+    const params = new URLSearchParams(location.search);
+    if (query) params.set('search', query);
+    else params.delete('search');
+    params.set('page', '1');
+    dispatch(setSearchQuery(query));
+    navigate({ pathname: '/jobs', search: params.toString() });
+  }, [location.search, dispatch, navigate]);
+  const [searchInput, setSearchInput] = useJobSearch({
+    committed: currentQuery,
+    scope: onJobsPage ? location.key : location.pathname,
+    onCommit: onJobsPage ? updateJobSearch : null,
+  });
 
   const styleMenuRef = useRef(null);
   const themeMenuRef = useRef(null);
@@ -59,37 +73,14 @@ export const Topbar = ({ onToggleSidebar, sidebarCollapsed = false }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const debouncedSearch = useDebounce(searchInput, 500);
-
-  // When debounced search updates while user is on /jobs page
-  useEffect(() => {
-    if (location.pathname === '/jobs') {
-      const trimmed = debouncedSearch.trim();
-      const currentQuery = new URLSearchParams(location.search).get('search') || '';
-      if (trimmed !== currentQuery) {
-        dispatch(setSearchQuery(trimmed));
-        const params = new URLSearchParams(location.search);
-        if (trimmed) {
-          params.set('search', trimmed);
-        } else {
-          params.delete('search');
-        }
-        params.set('page', '1');
-        navigate(`/jobs?${params.toString()}`);
-      }
-    }
-  }, [debouncedSearch]);
-
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     const trimmed = searchInput.trim();
-    dispatch(setSearchQuery(trimmed));
-    if (trimmed) {
+    if (onJobsPage) {
+      if (trimmed !== currentQuery) updateJobSearch(trimmed);
+    } else if (trimmed) {
+      dispatch(setSearchQuery(trimmed));
       navigate(`/jobs?search=${encodeURIComponent(trimmed)}`);
-    } else if (location.pathname === '/jobs') {
-      const params = new URLSearchParams(location.search);
-      params.delete('search');
-      navigate(`/jobs?${params.toString()}`);
     }
   };
 
@@ -125,13 +116,8 @@ export const Topbar = ({ onToggleSidebar, sidebarCollapsed = false }) => {
               type="button"
               onClick={() => {
                 setSearchInput('');
-                dispatch(setSearchQuery(''));
-                if (location.pathname === '/jobs') {
-                  const params = new URLSearchParams(location.search);
-                  params.delete('search');
-                  params.set('page', '1');
-                  navigate(`/jobs?${params.toString()}`);
-                }
+                if (onJobsPage && currentQuery) updateJobSearch('');
+                else dispatch(setSearchQuery(''));
               }}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-[var(--spatial-text-muted)] hover:text-[var(--spatial-text-title)] rounded-md transition-colors cursor-pointer"
               title="Clear search"

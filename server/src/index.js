@@ -15,7 +15,7 @@ import morgan from 'morgan';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { env } from './config/env.js';
-import { initDb } from './db/db.js';
+import { db, initDb } from './db/db.js';
 import { hydrateDriveTokensFromDb } from './services/driveTokenStore.js';
 import { errorHandler, AppError } from './middleware/errorHandler.js';
 import { apiRateLimiter } from './middleware/rateLimiter.js';
@@ -190,7 +190,7 @@ const startServer = async () => {
 
     // Auto-clear any interrupted backup jobs from prior process lifecycles so UI never starts up locked
     try {
-      await db.backup_logs.clearStaleJobs(0);
+      await db.backup_logs.clearStaleJobs(10);
     } catch (_) {}
 
     // Auto-clear any interrupted Google Business sync locks from prior process lifecycles
