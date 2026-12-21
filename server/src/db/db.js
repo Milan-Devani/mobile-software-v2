@@ -746,6 +746,15 @@ export const db = {
 
   // SHOPS
   shops: {
+    isOnlyShop: async (shopId) => {
+      let shops = localDb.shops || [];
+      if (isSupabaseConfigured()) {
+        const { data, error } = await getSupabase().from('shops').select('id').limit(2);
+        if (error) throw error;
+        shops = data || [];
+      }
+      return shops.length === 1 && shops[0].id === shopId;
+    },
     findById: async (shopId) => {
       if (!shopId) return null;
       if (isSupabaseConfigured()) {
@@ -897,6 +906,37 @@ export const db = {
 
   // CUSTOMERS
   customers: {
+    matchPhone: async (digits, shopId) => {
+      await ensureFreshSync(5000, ['customers', 'shops']);
+      const onlyShopId = localDb.shops?.length === 1 ? localDb.shops[0].id : null;
+      const staffShop = shopId || onlyShopId;
+      if (!staffShop) return [];
+      const matches = [];
+      for (const customer of localDb.customers || []) {
+        if ((customer.shop_id || onlyShopId) !== staffShop) continue;
+        const phones = [customer.phone, customer.whatsapp_number, customer.alternate_phone, customer.alternate_whatsapp]
+          .map(value => String(value ?? '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''));
+        if (phones.some(number => number.includes(digits))) {
+          const rank = phones[0] === digits ? 0 : phones.includes(digits) ? 1 : 2;
+          matches.push({ customer, rank });
+        }
+      }
+      return matches.sort((a, b) => a.rank - b.rank || (a.customer.full_name || '').localeCompare(b.customer.full_name || ''))
+        .slice(0, 20).map(match => match.customer);
+    },
+    findByEmail: async (email) => {
+      const address = email.trim().toLowerCase();
+      if (!isSupabaseConfigured()) {
+        return (localDb.customers || []).filter(row => row.email?.trim().toLowerCase() === address);
+      }
+      // Pass the value as its own filter parameter, never as a PostgREST .or() expression.
+      const pattern = address.replace(/[\\%_]/g, '\\$&');
+      const { data, error } = await getSupabase().from('customers')
+        .select('*')
+        .ilike('email', pattern);
+      if (error) throw error;
+      return (data || []).filter(row => row.email?.trim().toLowerCase() === address);
+    },
     list: async ({ search = '', startDate = '', endDate = '', limit = 50, offset = 0 } = {}) => {
       if (isSupabaseConfigured()) {
         let query = getSupabase().from('customers').select('*', { count: 'exact' });

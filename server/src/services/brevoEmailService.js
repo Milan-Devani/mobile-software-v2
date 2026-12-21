@@ -36,7 +36,7 @@ const getNormalizedSmtpCredentials = () => {
   return { user, pass, host };
 };
 
-const createSmtpTransportForPort = (port, secure = false) => {
+const createSmtpTransportForPort = (port, secure = false, sensitive = false) => {
   const { user, pass, host } = getNormalizedSmtpCredentials();
   if (!user || !pass) return null;
 
@@ -45,16 +45,20 @@ const createSmtpTransportForPort = (port, secure = false) => {
     port,
     secure,
     auth: { user, pass },
-    tls: { rejectUnauthorized: false },
+    requireTLS: sensitive && !secure,
+    tls: { rejectUnauthorized: sensitive },
     connectionTimeout: 12000,
     greetingTimeout: 8000,
     socketTimeout: 15000,
   });
 };
 
-export const sendBrevoEmail = async ({ toEmail, toName, subject, htmlContent, textContent, attachments = [] }) => {
+export const sendBrevoEmail = async ({ toEmail, toName, subject, htmlContent, textContent, attachments = [], sensitive = false }) => {
   if (!toEmail) {
     throw new Error('Recipient email is required.');
+  }
+  if (sensitive && (typeof toEmail !== 'string' || !/^[^\s@,;<>:"\\()\[\]\x00-\x1f\x7f]+@[a-z0-9.-]+\.[a-z0-9-]+$/i.test(toEmail))) {
+    throw new Error('A single recipient address is required.');
   }
 
   let lastError = null;
@@ -131,7 +135,7 @@ export const sendBrevoEmail = async ({ toEmail, toName, subject, htmlContent, te
       return { success: true, messageId: response.data?.messageId, provider: 'BREVO_API' };
     } catch (err) {
       lastError = err.response?.data?.message || err.message;
-      console.warn('⚠️ Brevo API call warning:', lastError);
+      if (!sensitive) console.warn('⚠️ Brevo API call warning:', lastError);
     }
   }
 
@@ -156,17 +160,17 @@ export const sendBrevoEmail = async ({ toEmail, toName, subject, htmlContent, te
 
     for (const port of portsToTry) {
       try {
-        const isSecure = port === 465;
-        const currentTransporter = (port === (env.EMAIL_PORT || 587) && transporter)
+        const isSecure = Number(port) === 465;
+        const currentTransporter = (!sensitive && port === (env.EMAIL_PORT || 587) && transporter)
           ? transporter
-          : createSmtpTransportForPort(port, isSecure);
+          : createSmtpTransportForPort(port, isSecure, sensitive);
 
         if (!currentTransporter) continue;
 
         const info = await currentTransporter.sendMail({
           from: formattedFrom,
           replyTo: formattedFrom,
-          to: `"${toName || toEmail}" <${toEmail}>`,
+          to: { address: toEmail, name: toName || toEmail },
           subject,
           text: textContent || subject,
           html: htmlContent,
@@ -174,16 +178,19 @@ export const sendBrevoEmail = async ({ toEmail, toName, subject, htmlContent, te
         });
 
         // Cache working transporter
-        transporter = currentTransporter;
+        if (!sensitive) transporter = currentTransporter;
         return { success: true, messageId: info.messageId, provider: `BREVO_SMTP_PORT_${port}` };
       } catch (err) {
         smtpError = err;
-        console.warn(`⚠️ Brevo SMTP on port ${port} failed: ${err.message}. Trying next fallback port...`);
-        transporter = null;
+        if (!sensitive) {
+          console.warn(`⚠️ Brevo SMTP on port ${port} failed: ${err.message}. Trying next fallback port...`);
+          transporter = null;
+        }
       }
     }
 
     if (smtpError) {
+      if (sensitive) throw new Error('Verification email delivery failed.');
       console.error('❌ All Brevo SMTP ports failed:', smtpError.message);
       lastError = smtpError.message;
       if (env.NODE_ENV === 'production') {
@@ -200,6 +207,7 @@ export const sendBrevoEmail = async ({ toEmail, toName, subject, htmlContent, te
   }
 
   // 3. Development / Test Mode Mock Output
+  if (sensitive) throw new Error('Verification email requires a configured delivery provider.');
   console.log('------------------------------------------------------------');
   console.log('📧 [DEV EMAIL SIMULATOR - BREVO]');
   console.log(`To: ${toName} <${toEmail}>`);

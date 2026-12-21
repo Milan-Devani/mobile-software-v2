@@ -19,6 +19,7 @@ const JobCreate = lazyPage(() => import('../pages/jobs/JobCreate'), 'JobCreate')
 const JobDetail = lazyPage(() => import('../pages/jobs/JobDetail'), 'JobDetail');
 const CustomerApprovalPage = lazyPage(() => import('../pages/public/CustomerApprovalPage'), 'CustomerApprovalPage');
 const CustomerReviewPage = lazyPage(() => import('../pages/public/CustomerReviewPage'), 'CustomerReviewPage');
+const CustomerIntakePage = lazyPage(() => import('../pages/public/CustomerIntakePage'), 'CustomerIntakePage');
 const GoogleReviewsManagement = lazyPage(sidebarPageLoaders['/reviews'], 'GoogleReviewsManagement');
 const PartsList = lazyPage(sidebarPageLoaders['/parts'], 'PartsList');
 // Payment Ledger & Receipts section removed — use Expense & Cash Tracker (/expenses)
@@ -48,6 +49,8 @@ export const AppRouter = () => {
 
       {/* 2b. Public Customer Review Route (No login required) */}
       <Route path="/review/:uniqueToken" element={page(<CustomerReviewPage />)} />
+
+      <Route path="/intake/:shopId" element={page(<CustomerIntakePage />)} />
 
       {/* 3. Protected Employee Routes */}
       <Route

@@ -68,6 +68,14 @@ const normalizeDateOfBirth = (value) => {
 
 export const getCustomers = async (req, res, next) => {
   try {
+    if (req.query.phoneMatch !== undefined) {
+      const phone = req.query.phoneMatch;
+      if (typeof phone !== 'string' || !/^\d{3,10}$/.test(phone)) {
+        throw new AppError('Enter 3 to 10 phone digits to search.', 400, 'INVALID_PHONE_SEARCH');
+      }
+      const customers = await db.customers.matchPhone(phone, req.user.shop_id);
+      return res.json({ success: true, data: { customers } });
+    }
     const { search = '', limit = 50, offset = 0, startDate = '', endDate = '' } = req.query;
     const result = await db.customers.list({
       search,

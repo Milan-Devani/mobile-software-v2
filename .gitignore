@@ -88,3 +88,7 @@ server/chrome/
 # Local database backup dumps (synced to Google Drive, never commit DB dumps to Git)
 server/backups/*.sql
 server/backups/*.enc
+
+# Keep client and server tests local
+/client/tests/
+/server/tests/

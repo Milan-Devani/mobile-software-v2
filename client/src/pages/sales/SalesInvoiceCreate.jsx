@@ -709,7 +709,7 @@ export const SalesInvoiceCreate = () => {
         >
           <div className="space-y-4">
             {/* Existing Customer Searchable Dropdown (Exact match with JobCreate) */}
-            <div>
+            {/* <div>
               <label className="block text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider mb-1">
                 Select Existing Customer
               </label>
@@ -726,13 +726,13 @@ export const SalesInvoiceCreate = () => {
                 searchable
                 searchPlaceholder="Search customer by name, phone, code..."
               />
-            </div>
+            </div> */}
 
             {/* Inline Quick Customer Creation Box (Exact match with JobCreate) */}
             <div className="p-4 bg-[var(--spatial-bg-card-subtle)] rounded-2xl border border-[var(--spatial-border)] space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <p className="text-xs font-semibold text-[var(--spatial-text-title)] uppercase tracking-wider">
-                  Or Register New Customer
+                  Register New Customer
                 </p>
                 <span className="text-[11px] text-[var(--spatial-text-muted)]">
                   Fields marked <span className="text-rose-400">*</span> are required

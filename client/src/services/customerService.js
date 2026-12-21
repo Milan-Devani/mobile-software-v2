@@ -1,8 +1,8 @@
 import api from './api';
 
 export const customerService = {
-  getCustomers: async (params = {}) => {
-    const res = await api.get('/customers', { params });
+  getCustomers: async (params = {}, signal) => {
+    const res = await api.get('/customers', { params, signal });
     return res.data;
   },
 

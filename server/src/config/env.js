@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { randomBytes } from 'node:crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -27,6 +28,7 @@ export const env = {
   // JWT
   JWT_SECRET: process.env.JWT_SECRET || 'super_secure_jwt_secret_key_fixit_repair_system_2026_xyz987',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
+  INTAKE_VERIFICATION_SECRET: process.env.INTAKE_VERIFICATION_SECRET?.trim() || randomBytes(32).toString('base64url'),
   
   // Supabase
   SUPABASE_URL: process.env.SUPABASE_URL || '',

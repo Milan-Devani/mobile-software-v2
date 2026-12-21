@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import { customerService } from '../../services/customerService';
 import { DateOfBirthField, isValidDateOfBirth, DATE_OF_BIRTH_ERROR } from '../../components/customers/DateOfBirthField';
 import { jobService } from '../../services/jobService';
+import { CustomerIntakeQr } from '../../components/jobs/CustomerIntakeQr';
 import { authService } from '../../services/authService';
 import { Card, FormSkeleton } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
@@ -76,9 +77,10 @@ const jobSchema = z.object({
   condition_notes: z.string().optional(),
 });
 
-export const JobCreate = () => {
+export const JobCreate = ({ intake = null }) => {
   const [searchParams] = useSearchParams();
-  const preselectedCustomerId = searchParams.get('customer_id');
+  const isPublicIntake = Boolean(intake);
+  const preselectedCustomerId = isPublicIntake ? null : searchParams.get('customer_id');
   const navigate = useNavigate();
 
   const [customers, setCustomers] = useState([]);
@@ -105,7 +107,15 @@ export const JobCreate = () => {
   const [newCustDob, setNewCustDob] = useState('');
   const [newCustNotes, setNewCustNotes] = useState('');
   const [custErrors, setCustErrors] = useState({});
-  const [matchedCustomers, setMatchedCustomers] = useState([]);
+  const [phoneSearch, setPhoneSearch] = useState(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const customerEmailRef = useRef(null);
+  const canSearchPhone = /^\d{3,10}$/.test(newCustPhone);
+  const staffPhoneResult = phoneSearch?.phone === newCustPhone ? phoneSearch : null;
+  const matchedCustomers = isPublicIntake
+    ? (canSearchPhone ? customers.filter(c => [c.phone, c.whatsapp_number, c.alternate_phone, c.alternate_whatsapp]
+      .some(phone => phone?.includes(newCustPhone))) : [])
+    : staffPhoneResult?.matches || [];
   const [isMatchDropdownOpen, setIsMatchDropdownOpen] = useState(false);
   const phoneLookupRef = useRef(null);
   const [imeiAlphabetWarn, setImeiAlphabetWarn] = useState(false);
@@ -137,23 +147,24 @@ export const JobCreate = () => {
   }, []);
 
   useEffect(() => {
-    if (newCustPhone && newCustPhone.length >= 3) {
-      const matches = customers.filter(c =>
-        c.phone?.includes(newCustPhone) ||
-        c.whatsapp_number?.includes(newCustPhone) ||
-        c.alternate_phone?.includes(newCustPhone)
-      );
-      setMatchedCustomers(matches);
-    } else {
-      setMatchedCustomers([]);
-      setIsMatchDropdownOpen(false);
-    }
-  }, [newCustPhone, customers]);
+    if (isPublicIntake || !canSearchPhone) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const result = await customerService.getCustomers({ phoneMatch: newCustPhone }, controller.signal);
+        if (!controller.signal.aborted) setPhoneSearch({ phone: newCustPhone, matches: result.customers });
+      } catch {
+        if (!controller.signal.aborted) setPhoneSearch({ phone: newCustPhone, error: true });
+      }
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [isPublicIntake, canSearchPhone, newCustPhone, searchAttempt]);
 
   const handleSelectMatchedCustomer = (c) => {
     setIsMatchDropdownOpen(false);
     setNewCustName(c.full_name || '');
-    setNewCustPhone(c.phone || '');
+    const digits = String(c.phone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+    setNewCustPhone(digits.length === PHONE_NUMBER_LENGTH ? digits : c.phone || '');
     setNewCustEmail(c.email || '');
     setNewCustWhatsapp(c.whatsapp_number || '');
     setNewCustSameAsPhone(!c.whatsapp_number || c.whatsapp_number === c.phone);
@@ -166,6 +177,7 @@ export const JobCreate = () => {
     setNewCustPostalCode(c.postal_code || '');
     setNewCustDob(c.date_of_birth || '');
     setNewCustNotes(c.notes || '');
+    if (!isPublicIntake) setCustomers(current => [c, ...current.filter(customer => customer.id !== c.id)]);
 
     // Also select this customer in the main form
     setCustErrors({});
@@ -212,14 +224,18 @@ export const JobCreate = () => {
   });
 
   useEffect(() => {
+    if (isPublicIntake) {
+      setLoadingInit(false);
+      return;
+    }
     const loadInitData = async () => {
       try {
         setLoadingInit(true);
-        const [custRes, usersRes] = await Promise.all([
-          customerService.getCustomers({ limit: 100 }),
+        const [selected, usersRes] = await Promise.all([
+          preselectedCustomerId ? customerService.getCustomerById(preselectedCustomerId) : null,
           authService.getUsers().catch(() => []),
         ]);
-        setCustomers(custRes.customers || []);
+        if (selected?.customer) setCustomers([selected.customer]);
         if (usersRes) {
           setTechnicians(usersRes.filter((u) => u.role_id === 'technician' || u.role_id === 'admin'));
         }
@@ -233,7 +249,20 @@ export const JobCreate = () => {
       }
     };
     loadInitData();
-  }, [preselectedCustomerId, setValue]);
+  }, [isPublicIntake, preselectedCustomerId, setValue]);
+
+  const verifiedCustomers = intake?.verifiedCustomers;
+  const verifiedPhone = intake?.verifiedPhone;
+  useEffect(() => {
+    if (!isPublicIntake || !verifiedCustomers) return;
+    setCustomers(verifiedCustomers);
+    setValue('customer_id', '');
+    if (verifiedCustomers.length) {
+      setNewCustPhone(verifiedPhone || verifiedCustomers[0].phone || '');
+      setNewCustEmail(verifiedCustomers[0].email || '');
+      setIsMatchDropdownOpen(true);
+    }
+  }, [isPublicIntake, verifiedCustomers, verifiedPhone, setValue]);
 
   const [checklist, setChecklist] = useState(getDefaultChecklist());
   const [isCustomStorage, setIsCustomStorage] = useState(false);
@@ -307,7 +336,7 @@ export const JobCreate = () => {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         const focusable = target.querySelector('input');
         if (focusable && typeof focusable.focus === 'function') {
-          setTimeout(() => focusable.focus({ preventScroll: true }), 200);
+          focusable.focus({ preventScroll: true });
         }
       }
       return;
@@ -315,7 +344,7 @@ export const JobCreate = () => {
 
     setCustErrors({});
     try {
-      const created = await customerService.createCustomer({
+      const customerData = {
         full_name: newCustName.trim(),
         phone: newCustPhone.trim(),
         email: newCustEmail.trim(),
@@ -330,8 +359,11 @@ export const JobCreate = () => {
         postal_code: newCustPostalCode,
         notes: newCustNotes,
         date_of_birth: newCustDob || null,
-      });
-      toast.success(`Customer "${created.full_name}" registered!`);
+      };
+      const created = isPublicIntake
+        ? { ...customerData, id: `intake-draft-${customers.length}`, customer_code: 'New customer' }
+        : await customerService.createCustomer(customerData);
+      toast.success(`Customer "${created.full_name}" ${isPublicIntake ? 'selected' : 'registered'}!`);
       setCustomers((prev) => [created, ...prev]);
       setValue('customer_id', created.id, { shouldValidate: true });
       setIsNewCustModalOpen(false);
@@ -428,6 +460,12 @@ export const JobCreate = () => {
         accessories_received: selectedAccessories,
       };
 
+      if (isPublicIntake) {
+        const customer = customers.find(item => item.id === data.customer_id);
+        if (!customer) throw new Error('Please select or register a customer first.');
+        await intake.onSubmit(payload, customer);
+        return;
+      }
       const createdJob = await jobService.createJob(payload);
       toast.success(`Service Order #${createdJob.job_number} created successfully!`);
       navigate(`/jobs/${createdJob.id}`);
@@ -445,12 +483,12 @@ export const JobCreate = () => {
   return (
     <div className="space-y-6 w-full">
       {/* Top Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate('/jobs')}
+            onClick={() => isPublicIntake ? intake.onCancel() : navigate('/jobs')}
             className="p-2 text-[var(--spatial-text-muted)] hover:text-[var(--spatial-text-title)] hover:bg-[var(--spatial-bg-card-subtle)] rounded-xl transition-all border border-[var(--spatial-border)] active:scale-95"
-            title="Back to jobs"
+            title={isPublicIntake ? 'Start a new repair sheet' : 'Back to jobs'}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -461,6 +499,7 @@ export const JobCreate = () => {
             </p>
           </div>
         </div>
+        {!isPublicIntake && <CustomerIntakeQr />}
       </div>
 
       <form noValidate onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-6">
@@ -475,7 +514,7 @@ export const JobCreate = () => {
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="flex-1 min-w-0 space-y-4">
                 {/* Search / Select Existing */}
-                <div data-error-field="customer_id">
+                {/* <div data-error-field="customer_id">
                   <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${
                     errors.customer_id ? 'text-rose-500 dark:text-rose-400' : 'text-[var(--spatial-text-title)]'
                   }`}>
@@ -496,13 +535,13 @@ export const JobCreate = () => {
                     error={errors.customer_id?.message}
                   />
                   <input type="hidden" {...register('customer_id')} />
-                </div>
+                </div> */}
 
                 {/* Create New Inline */}
                 <div className="p-4 sm:p-5 bg-[var(--spatial-bg-card-subtle)] border border-[var(--spatial-border)] rounded-2xl space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold text-[var(--spatial-text-title)] uppercase tracking-wider">
-                      Or Register New Customer
+                      Register New Customer
                     </h3>
                     <span className="text-[11px] text-[var(--spatial-text-muted)]">
                       Fields marked * are required
@@ -550,7 +589,6 @@ export const JobCreate = () => {
                           const selectedId = watch('customer_id');
                           if (
                             newCustPhone.length >= 3 &&
-                            matchedCustomers.length > 0 &&
                             !matchedCustomers.some((mc) => mc.id === selectedId)
                           ) {
                             setIsMatchDropdownOpen(true);
@@ -564,6 +602,10 @@ export const JobCreate = () => {
                         onChange={(e) => {
                           const phone = sanitizePhoneNumber(e.target.value);
                           setNewCustPhone(phone);
+                          setValue('customer_id', '');
+                          if (isPublicIntake) {
+                            intake.onContactChange(phone, newCustEmail);
+                          }
                           if (newCustSameAsPhone) setNewCustWhatsapp(phone);
                           setIsMatchDropdownOpen(phone.length >= 3);
                           if (custErrors.phone) setCustErrors((prev) => ({ ...prev, phone: '' }));
@@ -574,6 +616,12 @@ export const JobCreate = () => {
                       />
                       {custErrors.phone && (
                         <p className="text-[11px] text-rose-500 mt-1">{custErrors.phone}</p>
+                      )}
+                      {isPublicIntake && intake.renderCustomerLookup(newCustPhone, newCustEmail, () => customerEmailRef.current?.focus(), watch('customer_id'))}
+                      {!isPublicIntake && staffPhoneResult?.error && (
+                        <p role="status" className="mt-1 text-xs text-[var(--spatial-text-muted)]">
+                          Customer search failed. <button type="button" className="underline" onClick={() => setSearchAttempt(n => n + 1)}>Try again</button>
+                        </p>
                       )}
                       {isMatchDropdownOpen && matchedCustomers.length > 0 && (
                         <div className="absolute left-0 right-0 sm:min-w-[260px] top-full mt-1 bg-[#1c1c1e] text-white border border-gray-700 rounded-xl shadow-2xl z-50 max-h-48 overflow-y-auto">
@@ -606,10 +654,12 @@ export const JobCreate = () => {
                       </label>
                       <input
                         type="email"
+                        ref={customerEmailRef}
                         placeholder="e.g. customer@example.com"
                         value={newCustEmail}
                         onChange={(e) => {
                           setNewCustEmail(e.target.value);
+                          if (isPublicIntake) intake.onContactChange(newCustPhone, e.target.value);
                           if (custErrors.email) setCustErrors((prev) => ({ ...prev, email: '' }));
                         }}
                         className={`w-full px-3 py-2 spatial-input rounded-xl text-xs ${
@@ -811,6 +861,7 @@ export const JobCreate = () => {
                         variant="outline"
                         size="sm"
                         className="w-full sm:w-auto"
+                        disabled={!isPublicIntake && canSearchPhone && !staffPhoneResult?.matches}
                         onClick={handleQuickCustomerCreate}
                       >
                         Register & Select
@@ -878,6 +929,7 @@ export const JobCreate = () => {
                     })),
                   ]}
                   value={watch('assigned_technician_id')}
+                  disabled={isPublicIntake}
                   onChange={(val) => setValue('assigned_technician_id', val, { shouldValidate: true })}
                   placeholder="-- Select Technician --"
                 />
@@ -1293,12 +1345,12 @@ export const JobCreate = () => {
         {/* Submit Bar */}
         <div className="spatial-card p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <p className="text-xs text-[var(--spatial-text-muted)]">
-            A unique Job Number <span className="font-mono font-semibold text-[var(--spatial-text-title)]">(JOB-2026-XXXXXX)</span> will be generated automatically.
+            {isPublicIntake ? 'Choose Create Service Order to share these details with the shop and receive your job number.' : <>A unique Job Number <span className="font-mono font-semibold text-[var(--spatial-text-title)]">(JOB-2026-XXXXXX)</span> will be generated automatically.</>}
           </p>
           <div className="flex items-center justify-end gap-3">
             <Button
               variant="outline"
-              onClick={() => navigate('/jobs')}
+              onClick={() => isPublicIntake ? intake.onCancel() : navigate('/jobs')}
             >
               Cancel
             </Button>
